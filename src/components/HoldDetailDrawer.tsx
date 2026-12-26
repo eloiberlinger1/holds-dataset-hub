@@ -6,7 +6,8 @@ import { updateHold } from '../lib/uploadHold'
 import { useAuth } from '../contexts/useAuth'
 import { AttentionBadge } from './AttentionBadge'
 import { HoldGlbViewer } from './HoldGlbViewer'
-import { SelectWithOther, HuggingFaceLogo } from './AddHoldDialog'
+import { HuggingFaceLogo } from './HuggingFaceLogo'
+import { SelectWithOther } from './SelectWithOther'
 
 import type { CreationOptions, DerivedHold } from '../types/registry'
 

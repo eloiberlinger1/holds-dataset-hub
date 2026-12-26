@@ -14,7 +14,7 @@ import type {
   RegistryView,
 } from '../types/registry'
 
-export const ATTENTION_BUCKET_LABELS: Record<string, string> = {
+const ATTENTION_BUCKET_LABELS: Record<string, string> = {
   invalid_hold_type_reference: 'Invalid type reference',
   invalid_manufacturer_reference: 'Invalid manufacturer reference',
   invalid_metadata: 'Invalid metadata',
@@ -33,12 +33,12 @@ export function normalizeReferenceValue(value: unknown) {
   return normalized.length > 0 ? normalized : null
 }
 
-export function formatHoldId(id: number) {
+function formatHoldId(id: number) {
   return String(id).padStart(10, '0')
 }
 
 /** Normalize metadata color to a 6-digit hex key used in `360/{key}.png`. */
-export function resolveHold360ColorKey(hold: HoldRecord): string | null {
+function resolveHold360ColorKey(hold: HoldRecord): string | null {
   const normalize = (raw: string): string | null => {
     const s = raw.trim().replace(/^#/, '').toLowerCase()
     if (/^[0-9a-f]{6}$/.test(s)) {
@@ -68,7 +68,7 @@ export function resolveHold360ColorKey(hold: HoldRecord): string | null {
   return null
 }
 
-export function getNextHoldNumericId(index: GlobalIndex) {
+function getNextHoldNumericId(index: GlobalIndex) {
   const lastIndex = index.metadata?.last_index
   if (typeof lastIndex === 'number' && Number.isFinite(lastIndex)) {
     return lastIndex + 1

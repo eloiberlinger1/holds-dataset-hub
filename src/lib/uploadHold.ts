@@ -69,7 +69,7 @@ function sanitizeFileName(name: string): string {
  * When the file comes from a directory picker (webkitRelativePath), preserves
  * the folder structure; otherwise uses the file name only (flat).
  */
-export function getFileRelativePath(file: File): string {
+function getFileRelativePath(file: File): string {
   const raw =
     typeof (file as File & { webkitRelativePath?: string }).webkitRelativePath ===
     'string'
