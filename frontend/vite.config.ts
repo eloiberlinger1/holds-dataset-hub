@@ -10,5 +10,8 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react(), tailwindcss()],
     base: basePath,
+    server: {
+      proxy: { '/api': env.BACKEND_URL || 'http://localhost:8004' },
+    },
   }
 })
