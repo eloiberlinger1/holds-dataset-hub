@@ -10,17 +10,20 @@ Live at [dataset.setrsoft.com](https://dataset.setrsoft.com/).
 - Lists the holds with search, filters and a 3D view.
 - Shows which holds still need a manufacturer, model or type.
 - Lets people logged in with Hugging Face propose a new hold, a better 3D file or better hold details.
+- Lets people without an account send a new hold.
 
 ## How it works
 
-The website is a static React app. It has no server of its own:
+The website is a static React app that talks to Hugging Face directly:
 
 - It reads `train.jsonl` and `meta/global_index.json` from the `main` branch of the dataset.
-- Contributions become pull requests on the `staging` branch of the dataset, opened with the contributor's
+- Contributions from logged-in people become pull requests on the `staging` branch of the dataset, opened with the contributor's
   own Hugging Face account. New files go into `pending/<random id>/`. A maintainer reviews them and moves
   accepted work to `main` by hand.
-- `train.jsonl` and `meta/global_index.json` are rebuilt by a separate program,
-  [climbing-holds-dataset-indexer](https://github.com/setrsoft/climbing-holds-dataset-indexer).
+- Holds sent without an account go to a separate program,
+  [climbing-holds-dataset-indexer](https://github.com/setrsoft/climbing-holds-dataset-indexer), which stores them in a
+  private Hugging Face repository for review.
+- The same program rebuilds `train.jsonl` and `meta/global_index.json`.
 
 ## Development
 
@@ -48,7 +51,7 @@ src/
 
 Every change to the website on `main` is published to GitHub Pages by
 [`deploy_registry.yml`](.github/workflows/deploy_registry.yml). It reads the `VITE_*` settings from the
-repository's Actions variables.
+repository's Actions variables or secrets.
 
 ## License
 
