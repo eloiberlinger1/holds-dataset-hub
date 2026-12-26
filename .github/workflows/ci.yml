@@ -58,7 +58,7 @@ jobs:
         with:
           version: v2.12.2
           working-directory: backend
-      - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
   production-stack:
     runs-on: ubuntu-latest

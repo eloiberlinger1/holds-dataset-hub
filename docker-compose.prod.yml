@@ -2,7 +2,8 @@
 #
 # The services start with "hub-" because SetRsoft runs on the same server: names such as "db" could reach
 # the wrong database if both projects ever share a Docker network.
-# Never rename the volume or the hub-db service: the website would start with an empty database.
+# Never rename the volume or the hub-db service, and never recreate the Coolify resource: the website would start
+# with an empty database. The volume has no fixed name on purpose, or a test copy on the same server would share it.
 services:
   hub-db:
     image: postgres:17-alpine
