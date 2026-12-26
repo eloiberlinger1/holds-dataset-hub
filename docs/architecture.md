@@ -1,0 +1,77 @@
+# Architecture
+
+The hub is moving from a static website to a website with its own backend. This page describes the goal and
+marks what exists already.
+
+## Who stores what
+
+| Hugging Face dataset | Postgres |
+| --- | --- |
+| 3D files, textures and photos of published holds | Votes, voters and accounts |
+| `metadata.json` of each hold, `train.jsonl` | Known brands and models |
+| | Proposed and confirmed identifications |
+| | Submissions of new holds, their progress and the next free hold ID |
+
+The database decides what a hold is. One scheduled routine in the backend copies **confirmed** values to Hugging
+Face in a single commit. Nothing else writes to the dataset, and votes are never published there. The SetRsoft app
+keeps reading `train.jsonl`, so that file and the folder names must stay as they are.
+
+## Services
+
+```text
+browser ── hub-web (nginx: website, /api/ ──► hub-backend (Go) ──► hub-db (Postgres)
+   │                                                │
+   └── 3D files and images ──► Hugging Face ◄───────┘ catalogue, confirmed values, accepted holds
+```
+
+- **hub-web**: React website in `frontend/`.
+- **hub-backend**: Go program in `backend/` with chi, pgx and goose. It updates the database schema when it starts.
+- **hub-db**: Postgres 17.
+
+## Rules
+
+**Voting**
+
+- Anyone can vote on brand, model, type and size: one vote per hold, which can be changed.
+- Without an account, a person has 5 votes in total. After that they log in.
+- Votes made before logging in move to the account.
+- A maintainer confirms the result. Votes alone never change the dataset.
+
+**Logging in**
+
+- With Hugging Face or Google. There are no passwords of our own.
+- The hub asks only for the identity, never for write access to someone's Hugging Face account.
+- SetRsoft accounts can be added later as another way to log in.
+
+**Adding holds**
+
+- Only for people who are logged in. Files stay private until a maintainer accepts the hold.
+- The hold gets its ID when it is accepted, so two holds never share one.
+- A dashboard shows contributors where each of their holds is:
+
+| Step | Meaning |
+| --- | --- |
+| Received | The files have arrived |
+| In review | A maintainer is looking at them |
+| Building the 3D model | Only for holds sent as photos |
+| Waiting for you | The maintainer asked for something |
+| Accepted | It has an ID and goes out with the next update |
+| Published | It is in the dataset, with a link |
+| Declined | With the reason |
+
+**Privacy**
+
+- The address of a visitor is not written to the request logs and is never published. Limits against abuse may keep
+  it for a short time.
+- Personal data stays in the database and is never copied to Hugging Face.
+
+## Progress
+
+- [x] Foundation: backend, database, containers, automated checks
+- [ ] Catalogue: import the holds and existing votes, and serve them to the website
+- [ ] Login and voting
+- [ ] Identification: maintainer page and the routine that updates Hugging Face
+- [ ] Adding holds: upload, review and contributor dashboard
+- [ ] Move `dataset.setrsoft.com` from GitHub Pages to Coolify
+
+Until the last step, the live website is the static version: it still talks to Hugging Face directly and does not use the backend.

@@ -1,0 +1,34 @@
+# Backend
+
+Go program behind `/api`. How it fits in: [docs/architecture.md](../docs/architecture.md).
+
+```text
+cmd/hub/              # "hub serve" and "hub healthcheck"
+internal/config/      # settings from environment variables
+internal/database/    # connection, migrations, test databases
+internal/httpapi/     # HTTP API
+```
+
+## Settings
+
+| Name | |
+| --- | --- |
+| `PGHOST`, `PGUSER`, `PGPASSWORD`, `PGDATABASE` | Required. Database connection. |
+| `PGPORT` | Default `5432` |
+| `LISTEN_ADDR` | Default `:8000` |
+
+## Tests
+
+Each database test creates its own database and removes it afterwards. Without `PGHOST` they are skipped.
+
+```bash
+docker compose up -d --wait hub-db
+cd backend
+PGHOST=127.0.0.1 PGPORT=5434 PGUSER=hub PGPASSWORD=development PGDATABASE=hub go test -race ./...
+golangci-lint run
+```
+
+## Change the database
+
+Add a file with the next number to `internal/database/migrations/`, with an `Up` and a `Down` part. It runs when the
+backend starts. Never change a migration that is already on `main`.
