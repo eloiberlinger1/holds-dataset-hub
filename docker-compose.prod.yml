@@ -1,0 +1,48 @@
+# Production, run by Coolify. Point the domain at "hub-web", port 80. See docs/deployment.md.
+#
+# The services start with "hub-" because SetRsoft runs on the same server: names such as "db" could reach
+# the wrong database if both projects ever share a Docker network.
+# Never rename the volume or the hub-db service: the website would start with an empty database.
+services:
+  hub-db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: hub
+      POSTGRES_USER: hub
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    volumes:
+      - hub_db:/var/lib/postgresql/data
+    healthcheck:
+      # Over TCP: while a new database is being prepared, only the local socket answers.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "hub", "-d", "hub"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  hub-backend:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      PGHOST: hub-db
+      PGUSER: hub
+      PGPASSWORD: ${POSTGRES_PASSWORD:?}
+      PGDATABASE: hub
+    stop_grace_period: 30s # running requests get 20 seconds to finish
+    depends_on:
+      hub-db:
+        condition: service_healthy
+
+  hub-web:
+    build:
+      context: ./frontend
+      args:
+        VITE_HF_OAUTH_CLIENT_ID: ${VITE_HF_OAUTH_CLIENT_ID:-}
+        VITE_ANONYMOUS_UPLOAD_URL: ${VITE_ANONYMOUS_UPLOAD_URL:-}
+    restart: unless-stopped
+    depends_on:
+      hub-backend:
+        condition: service_healthy
+
+volumes:
+  hub_db:
