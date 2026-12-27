@@ -18,7 +18,9 @@ import { HoldDetailDrawer } from '../components/HoldDetailDrawer'
 import { LoginMenu } from '../components/LoginMenu'
 import { StatsCards } from '../components/StatsCards'
 import { ThemeToggle } from '../components/ThemeToggle'
+import { Toast } from '../components/Toast'
 
+import type { Notice } from '../components/Toast'
 import type { DerivedHold, HoldFilters } from '../types/registry'
 
 const THEME_STORAGE_KEY = 'settersoft-registry.theme'
@@ -84,6 +86,7 @@ export function HomePage() {
   const [theme, setTheme] = useState<'light' | 'dark'>(getInitialTheme)
   const [filters, setFilters] = useState<HoldFilters>(defaultFilters)
   const [selectedHoldId, setSelectedHoldId] = useState<string | null>(null)
+  const [notice, setNotice] = useState<Notice | null>(null)
   const [hfDownloads, setHfDownloads] = useState<number | null>(null)
   // Read the login URL params once, on first render.
   const [initialParams] = useState(readLoginParams)
@@ -361,7 +364,9 @@ export function HomePage() {
         }}
         creationOptions={data?.creationOptions ?? null}
         repoId={repoId}
+        onNotice={setNotice}
       />
+      {notice && <Toast notice={notice} onClose={() => setNotice(null)} />}
     </main>
   )
 }

@@ -12,17 +12,19 @@ import { SelectWithOther } from './SelectWithOther'
 import { VotePanel } from './VotePanel'
 
 import type { CreationOptions, DerivedHold } from '../types/registry'
+import type { Notice } from './Toast'
 
 interface HoldDetailDrawerProps {
   hold: DerivedHold | null
   onClose: () => void
   creationOptions: CreationOptions | null
   repoId: string
+  onNotice: (notice: Notice) => void
 }
 
 const fallbackValue = 'N/A'
 
-export function HoldDetailDrawer({ hold, onClose, creationOptions, repoId }: HoldDetailDrawerProps) {
+export function HoldDetailDrawer({ hold, onClose, creationOptions, repoId, onNotice }: HoldDetailDrawerProps) {
   const { oauthResult, hasOrgAccess, login } = useAuth()
   const [isEditing, setIsEditing] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
@@ -219,7 +221,12 @@ export function HoldDetailDrawer({ hold, onClose, creationOptions, repoId }: Hol
         </section>
 
         {HAS_BACKEND && (
-          <VotePanel key={hold.id} hold={hold} creationOptions={creationOptions} />
+          <VotePanel
+            key={hold.id}
+            hold={hold}
+            creationOptions={creationOptions}
+            onNotice={onNotice}
+          />
         )}
 
         <div className="mt-6 grid gap-4 sm:grid-cols-2">

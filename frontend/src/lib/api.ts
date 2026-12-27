@@ -99,6 +99,9 @@ export interface MeResponse {
   logins: string[]
 }
 
+/** The visitor has used all votes that are possible without an account. */
+export class LoginRequiredError extends Error {}
+
 async function voteRequest(url: string, init?: RequestInit): Promise<VoteResponse> {
   const response = await fetch(url, init).catch((error: unknown) => {
     if (init?.signal?.aborted) throw error
@@ -109,6 +112,7 @@ async function voteRequest(url: string, init?: RequestInit): Promise<VoteRespons
       .json()
       .then((body: unknown) => (body as { error?: string }).error)
       .catch(() => undefined)) as string | undefined
+    if (code === 'login_required') throw new LoginRequiredError()
     throw new Error(voteErrorMessage(response.status, code))
   }
   return (await response.json()) as VoteResponse
@@ -118,8 +122,6 @@ function voteErrorMessage(status: number, code: string | undefined): string {
   switch (code) {
     case 'invalid_vote':
       return 'This vote is not valid. Please choose a value again.'
-    case 'login_required':
-      return 'You have used your 5 votes.'
     case 'not_found':
       return 'This hold does not exist.'
     case 'too_many_visitors':
@@ -131,18 +133,26 @@ function voteErrorMessage(status: number, code: string | undefined): string {
   }
 }
 
-/** The results, the own vote and the votes left of a hold. */
+// Votes are saved one after the other: each request holds all answers for a hold, and the first one
+// creates the visitor that the next ones need.
+let saving: Promise<unknown> = Promise.resolve()
+
+/** The results, the own vote and the votes left of a hold, including votes that are still being saved. */
 export function fetchVotes(holdId: number, signal?: AbortSignal): Promise<VoteResponse> {
-  return voteRequest(`/api/holds/${holdId}/votes`, { signal })
+  return saving.then(() => voteRequest(`/api/holds/${holdId}/votes`, { signal }))
 }
 
-/** Save or change the own vote of a hold and return the state after the vote. */
+/** Save, change or (without any value) remove the own vote of a hold and return the state after it. */
 export function putVote(holdId: number, values: VoteValues): Promise<VoteResponse> {
-  return voteRequest(`/api/holds/${holdId}/vote`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(values),
-  })
+  const result = saving.then(() =>
+    voteRequest(`/api/holds/${holdId}/vote`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(values),
+    }),
+  )
+  saving = result.catch(() => undefined)
+  return result
 }
 
 /** The account of the current session and the login providers on offer. */
