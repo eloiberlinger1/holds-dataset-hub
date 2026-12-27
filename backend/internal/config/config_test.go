@@ -29,6 +29,18 @@ func TestLoad(t *testing.T) {
 	if cfg.HuggingFace != nil || cfg.Google != nil {
 		t.Error("no OAuth credentials set: providers should be nil")
 	}
+	if cfg.PublishToken != "" {
+		t.Error("no publish token set: PublishToken should be empty")
+	}
+
+	complete["HF_PUBLISH_TOKEN"] = "  hf-token  "
+	cfg, err = Load(env(complete))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.PublishToken != "hf-token" {
+		t.Errorf("PublishToken = %q, want hf-token (trimmed)", cfg.PublishToken)
+	}
 
 	complete["LISTEN_ADDR"] = "127.0.0.1:9000"
 	cfg, err = Load(env(complete))

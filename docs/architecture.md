@@ -47,6 +47,15 @@ browser ── hub-web (nginx: website, /api/ ──► hub-backend (Go) ──�
 - An answer that nobody should see can be hidden on all holds. The votes stay in the database, but are neither shown
   nor counted.
 
+**Publishing**
+
+- Once a day at 03:00 UTC the backend copies confirmed identifications to Hugging Face in a single
+  commit, and only when something changed. `hub preview-publish` shows what would change without
+  writing anything.
+- It needs `HF_PUBLISH_TOKEN`; without it nothing is ever written. Votes and names of people stay in the database.
+- The commit is refused when the dataset changed in the meantime. The next try, one hour later, reads everything again.
+- `meta/global_index.json` is not updated: the known brands are in the database.
+
 **Logging in**
 
 - With Hugging Face or Google. There are no passwords of our own.
@@ -82,7 +91,7 @@ browser ── hub-web (nginx: website, /api/ ──► hub-backend (Go) ──�
 - [x] Voting: anyone can vote on brand, model, type and size, 5 votes per visitor without an account
 - [x] Login: with Hugging Face or Google, the votes move to the account
 - [x] Identification: maintainers confirm what a hold is and hide abusive answers
-- [ ] Publishing: the routine that updates Hugging Face
+- [x] Publishing: confirmed values go to Hugging Face once a day
 - [ ] Adding holds: upload, review and contributor dashboard
 - [ ] Move `dataset.setrsoft.com` from GitHub Pages to Coolify
 

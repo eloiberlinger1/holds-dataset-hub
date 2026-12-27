@@ -1,8 +1,9 @@
 // Command hub is the backend of the climbing holds website.
 //
-//	hub serve        update the database schema, then answer requests
-//	hub import-votes copy the old votes of the dataset into the database
-//	hub healthcheck  exit with 0 if a server on this machine is healthy; used by Docker
+//	hub serve            update the database schema, then answer requests
+//	hub import-votes     copy the old votes of the dataset into the database
+//	hub preview-publish  show what publishing would change, without writing
+//	hub healthcheck      exit with 0 if a server on this machine is healthy; used by Docker
 package main
 
 import (
@@ -24,10 +25,11 @@ import (
 	"github.com/setrsoft/holds-dataset-hub/backend/internal/httpapi"
 	"github.com/setrsoft/holds-dataset-hub/backend/internal/identify"
 	"github.com/setrsoft/holds-dataset-hub/backend/internal/login"
+	"github.com/setrsoft/holds-dataset-hub/backend/internal/publish"
 	"github.com/setrsoft/holds-dataset-hub/backend/internal/vote"
 )
 
-const usage = "usage: hub serve | import-votes | healthcheck"
+const usage = "usage: hub serve | import-votes | preview-publish | healthcheck"
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -47,6 +49,8 @@ func run(ctx context.Context, args []string) error {
 		return serve(ctx)
 	case "import-votes":
 		return importVotes(ctx)
+	case "preview-publish":
+		return previewPublish(ctx)
 	case "healthcheck":
 		return healthcheck(ctx, config.ListenAddr(os.Getenv))
 	default:
@@ -82,6 +86,24 @@ func serve(ctx context.Context) error {
 		stopSync()
 		<-syncDone
 	}()
+
+	// Publishing confirmed identifications to Hugging Face runs in the background, like the
+	// catalogue sync: first at the next 03:00 UTC, never at the start. Without a token nothing is
+	// ever written. It stops before the pool closes, also when serve ends because of an error.
+	if cfg.PublishToken == "" {
+		slog.Info("publishing is off", "reason", "HF_PUBLISH_TOKEN is not set")
+	} else {
+		publishCtx, stopPublish := context.WithCancel(ctx)
+		publishDone := make(chan struct{})
+		go func() {
+			defer close(publishDone)
+			publish.Run(publishCtx, pool, publish.NewClient(cfg.PublishToken), slog.Default())
+		}()
+		defer func() {
+			stopPublish()
+			<-publishDone
+		}()
+	}
 
 	// Build the login providers from the settings. A provider is offered only when both its
 	// values are set; config.Load already refused a provider with only one of them. The handlers
@@ -155,6 +177,31 @@ func importVotes(ctx context.Context) error {
 		return err
 	}
 	slog.Info("imported votes", "count", count)
+	return nil
+}
+
+// previewPublish shows what publishing would change, one line per value, and writes nothing. It
+// needs no token, and it does not migrate or sync: it only reads the database and the dataset.
+func previewPublish(ctx context.Context) error {
+	if _, err := config.Load(os.Getenv); err != nil {
+		return err
+	}
+	pool, err := database.Open(ctx)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	change, err := publish.Build(ctx, pool, publish.NewClient(""), slog.Default())
+	if err != nil {
+		return err
+	}
+	if len(change.Holds) == 0 {
+		fmt.Println("nothing to publish")
+		return nil
+	}
+	for _, d := range change.Diffs {
+		fmt.Println(d)
+	}
 	return nil
 }
 

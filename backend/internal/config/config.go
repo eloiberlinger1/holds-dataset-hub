@@ -23,6 +23,9 @@ type Config struct {
 	Google      *OAuthCredentials
 	// Maintainers are the Hugging Face user IDs of the people who confirm identifications.
 	Maintainers []string
+	// PublishToken is the Hugging Face token allowed to write to the dataset. Empty means
+	// publishing is off and nothing is ever written.
+	PublishToken string
 }
 
 // OAuthCredentials are the client ID and secret of one OAuth provider.
@@ -63,11 +66,12 @@ func Load(getenv func(string) string) (Config, error) {
 		return Config{}, err
 	}
 	return Config{
-		ListenAddr:  ListenAddr(getenv),
-		PublicURL:   publicURL,
-		HuggingFace: huggingFace,
-		Google:      google,
-		Maintainers: maintainers,
+		ListenAddr:   ListenAddr(getenv),
+		PublicURL:    publicURL,
+		HuggingFace:  huggingFace,
+		Google:       google,
+		Maintainers:  maintainers,
+		PublishToken: strings.TrimSpace(getenv("HF_PUBLISH_TOKEN")),
 	}, nil
 }
 

@@ -22,6 +22,7 @@ database.
    | `HF_OAUTH_CLIENT_ID`, `HF_OAUTH_CLIENT_SECRET` | Hugging Face OAuth app for voting login. Both must be set together. |
    | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | Google OAuth app for voting login. Both must be set together. |
    | `MAINTAINERS` | Comma-separated Hugging Face user IDs of the maintainers (24 hexadecimal characters each). Find the ID: `_id` in `https://huggingface.co/api/users/<name>/overview`. Empty means nobody is a maintainer. |
+   | `HF_PUBLISH_TOKEN` | Optional. Token that lets the backend write confirmed identifications to the dataset. See [Publishing to Hugging Face](#publishing-to-hugging-face). |
 
 3. Give the domain to `hub-web`, port 80. `hub-backend` and `hub-db` must not have one.
 4. Turn on daily backups before the database holds real votes, and try to restore one. The database is the only place
@@ -37,6 +38,27 @@ Test on another domain first. `dataset.setrsoft.com` moves by changing its DNS r
 from GitHub Pages afterwards.
 
 `scripts/check-production-stack.sh` builds and starts this file on your computer, checks it and removes it again.
+
+## Publishing to Hugging Face
+
+Once a day at 03:00 UTC the backend copies the confirmed identifications to the dataset in a single
+commit, and only when something changed. It writes nothing without a token.
+
+1. Create a token at [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens), type
+   "Fine-grained", with write access to only the dataset `setrsoft/climbing-holds`.
+2. Before setting it, see what would be published. The container has no shell, so run this on the
+   server itself:
+
+   ```bash
+   docker exec <hub-backend container> /hub preview-publish
+   ```
+
+   It prints one line per changed value and writes nothing.
+3. Set `HF_PUBLISH_TOKEN` in the Coolify settings of this resource only. Never set it on a test
+   copy: two databases would overwrite each other in the same dataset.
+
+`docker-compose.prod.yml` passes the token through, empty by default. `docker-compose.yml` does not,
+so development can never write to the dataset.
 
 ## Creating the OAuth apps
 

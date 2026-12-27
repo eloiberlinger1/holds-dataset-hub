@@ -35,6 +35,7 @@ services:
       GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
       GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET:-}
       MAINTAINERS: ${MAINTAINERS:-}
+      HF_PUBLISH_TOKEN: ${HF_PUBLISH_TOKEN:-}
     stop_grace_period: 30s # running requests get 20 seconds to finish
     depends_on:
       hub-db:
