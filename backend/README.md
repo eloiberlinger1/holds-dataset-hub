@@ -7,6 +7,7 @@ cmd/hub/              # "hub serve", "hub import-votes" and "hub healthcheck"
 internal/config/      # settings from environment variables
 internal/database/    # connection, migrations, test databases
 internal/catalogue/   # copy of the holds and old votes from the dataset
+internal/vote/        # votes of visitors on holds, without an account
 internal/httpapi/     # HTTP API
 ```
 
@@ -24,6 +25,7 @@ internal/httpapi/     # HTTP API
 | `PGHOST`, `PGUSER`, `PGPASSWORD`, `PGDATABASE` | Required. Database connection. |
 | `PGPORT` | Default `5432` |
 | `LISTEN_ADDR` | Default `:8000` |
+| `PUBLIC_URL` | Required. Address of the website, for example `https://dataset.setrsoft.com`: an http or https address without a path. The visitor cookie is Secure on https, and it is the one origin allowed to write from another origin. |
 
 ## Tests
 

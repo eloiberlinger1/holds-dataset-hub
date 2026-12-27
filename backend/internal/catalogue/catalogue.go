@@ -191,13 +191,41 @@ func Read(ctx context.Context, pool *pgxpool.Pool) (holds []json.RawMessage, man
 	return holds, manufacturers, holdTypes, err
 }
 
+// Querier is what the read helpers need. Both *pgxpool.Pool and a transaction satisfy it.
+type Querier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
 // column runs a query with one column. The slice is never nil.
-func column[T any](ctx context.Context, pool *pgxpool.Pool, query string) ([]T, error) {
-	rows, err := pool.Query(ctx, query)
+func column[T any](ctx context.Context, q Querier, query string) ([]T, error) {
+	rows, err := q.Query(ctx, query)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, pgx.RowTo[T])
+}
+
+// KnownManufacturers returns the known spellings of the manufacturers, keyed by their lowercase
+// form, so that a vote gets the known spelling ("flathold" -> "Flathold").
+func KnownManufacturers(ctx context.Context, q Querier) (map[string]string, error) {
+	names, err := column[string](ctx, q, `SELECT name FROM manufacturer`)
+	if err != nil {
+		return nil, err
+	}
+	known := make(map[string]string, len(names))
+	for _, name := range names {
+		known[strings.ToLower(name)] = name
+	}
+	return known, nil
+}
+
+// HasHold reports whether the hold is part of the newest sync, the holds that Read returns.
+func HasHold(ctx context.Context, q Querier, id int64) (bool, error) {
+	var exists bool
+	err := q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM hold
+		WHERE id = $1 AND synced_at = (SELECT max(synced_at) FROM hold))`, id).Scan(&exists)
+	return exists, err
 }
 
 // parseTrain parses train.jsonl. Every line must be a JSON object with a positive, unique id.

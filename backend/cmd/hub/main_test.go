@@ -11,6 +11,7 @@ import (
 // An error at the start must end the program, not leave it waiting for the background sync.
 func TestServeEndsWhenTheAddressIsTaken(t *testing.T) {
 	t.Setenv("PGDATABASE", dbtest.New(t).Config().ConnConfig.Database)
+	t.Setenv("PUBLIC_URL", "http://localhost:5176")
 	taken, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

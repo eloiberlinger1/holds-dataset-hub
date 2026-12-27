@@ -29,6 +29,7 @@ services:
       PGUSER: hub
       PGPASSWORD: ${POSTGRES_PASSWORD:?}
       PGDATABASE: hub
+      PUBLIC_URL: ${PUBLIC_URL:-https://dataset.setrsoft.com}
     stop_grace_period: 30s # running requests get 20 seconds to finish
     depends_on:
       hub-db:

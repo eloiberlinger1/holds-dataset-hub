@@ -39,13 +39,9 @@ func ImportVotes(ctx context.Context, pool *pgxpool.Pool, client *Client) (int, 
 	}
 
 	// Known manufacturers, to give a vote the known spelling ("flathold" -> "Flathold").
-	names, err := column[string](ctx, pool, `SELECT name FROM manufacturer`)
+	known, err := KnownManufacturers(ctx, pool)
 	if err != nil {
 		return 0, err
-	}
-	known := map[string]string{}
-	for _, name := range names {
-		known[strings.ToLower(name)] = name
 	}
 
 	// Fetch the votes of every hold from both revisions, at most 6 requests at a time.

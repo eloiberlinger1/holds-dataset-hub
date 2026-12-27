@@ -261,7 +261,11 @@ func TestImportVotesOwnVotesUntouched(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A vote of a new visitor, not from the old website.
-	if _, err := pool.Exec(ctx, `INSERT INTO vote (hold_id, manufacturer, imported) VALUES (1, 'OwnBrand', false)`); err != nil {
+	var visitorID int64
+	if err := pool.QueryRow(ctx, `INSERT INTO visitor (token_hash) VALUES ($1) RETURNING id`, []byte("own-vote-test")).Scan(&visitorID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO vote (hold_id, manufacturer, imported, visitor_id) VALUES (1, 'OwnBrand', false, $1)`, visitorID); err != nil {
 		t.Fatal(err)
 	}
 

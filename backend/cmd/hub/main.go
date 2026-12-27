@@ -22,6 +22,7 @@ import (
 	"github.com/setrsoft/holds-dataset-hub/backend/internal/config"
 	"github.com/setrsoft/holds-dataset-hub/backend/internal/database"
 	"github.com/setrsoft/holds-dataset-hub/backend/internal/httpapi"
+	"github.com/setrsoft/holds-dataset-hub/backend/internal/vote"
 )
 
 const usage = "usage: hub serve | import-votes | healthcheck"
@@ -87,6 +88,10 @@ func serve(ctx context.Context) error {
 	server := &http.Server{
 		Handler: httpapi.New(pool, func(ctx context.Context) ([]json.RawMessage, []string, []string, error) {
 			return catalogue.Read(ctx, pool)
+		}, httpapi.Votes{
+			Store:     vote.NewStore(pool),
+			Limiter:   vote.NewAddressLimiter(time.Now),
+			PublicURL: cfg.PublicURL,
 		}, slog.Default()),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
