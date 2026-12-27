@@ -8,7 +8,7 @@ import { Link } from 'react-router-dom'
 
 import { useRegistry } from '../hooks/useRegistry'
 import { filterHolds } from '../lib/registry'
-import { HF_OAUTH_CLIENT_ID } from '../lib/env'
+import { HF_OAUTH_CLIENT_ID, HAS_BACKEND } from '../lib/env'
 import { useAuth } from '../contexts/useAuth'
 import { HuggingFaceLogo } from '../components/HuggingFaceLogo'
 import { Filters } from '../components/Filters'
@@ -321,7 +321,7 @@ function LoadingState() {
       <div className="text-center">
         <LoaderCircle className="mx-auto h-10 w-10 animate-spin text-sky-500" />
         <p className="mt-4 text-sm text-slate-500 dark:text-slate-400">
-          Loading Hugging Face index...
+          {HAS_BACKEND ? 'Loading catalogue...' : 'Loading Hugging Face index...'}
         </p>
       </div>
     </section>

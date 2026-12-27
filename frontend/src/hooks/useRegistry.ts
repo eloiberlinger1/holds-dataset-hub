@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 
+import { fetchCatalogue } from '../lib/api'
+import { HAS_BACKEND } from '../lib/env'
 import { DEFAULT_DATASET_REPO_ID, DEFAULT_REVISION, fetchGlobalIndex } from '../lib/hf'
 import { buildRegistryView } from '../lib/registry'
 
@@ -24,7 +26,9 @@ export function useRegistry(options: UseRegistryOptions = {}) {
       setError(null)
 
       try {
-        const index = await fetchGlobalIndex(repoId, revision, signal)
+        const index = HAS_BACKEND
+          ? await fetchCatalogue(signal)
+          : await fetchGlobalIndex(repoId, revision, signal)
         setData(buildRegistryView(index, repoId, revision))
       } catch (unknownError) {
         if (signal?.aborted) {

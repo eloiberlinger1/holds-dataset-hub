@@ -6,7 +6,7 @@ COPY . .
 # Public values, built into the website. Never pass a secret here.
 ARG VITE_HF_OAUTH_CLIENT_ID=
 ARG VITE_ANONYMOUS_UPLOAD_URL=
-RUN VITE_BASE_PATH=/ npm run build
+RUN VITE_BASE_PATH=/ VITE_BACKEND=true npm run build
 
 FROM nginx:stable-alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf

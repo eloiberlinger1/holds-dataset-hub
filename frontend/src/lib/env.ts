@@ -25,3 +25,5 @@ export const HF_OAUTH_CLIENT_ID = orDefault(
   import.meta.env.VITE_HF_OAUTH_CLIENT_ID,
   '',
 )
+/** Whether the website loads the catalogue from the backend. False on the static GitHub Pages build. */
+export const HAS_BACKEND = import.meta.env.VITE_BACKEND === 'true'
