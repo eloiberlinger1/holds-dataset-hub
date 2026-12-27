@@ -16,6 +16,7 @@ database.
    | Name | |
    | --- | --- |
    | `POSTGRES_PASSWORD` | Required. Create it with `openssl rand -hex 32`. It only takes effect when the database is created. |
+   | `PUBLIC_URL` | Address of the website, for example `https://dataset.setrsoft.com`. Default `https://dataset.setrsoft.com`. |
    | `VITE_HF_OAUTH_CLIENT_ID` | Client ID of the Hugging Face OAuth app. Public. |
    | `VITE_ANONYMOUS_UPLOAD_URL` | Service that receives holds sent without an account. Public. |
 
