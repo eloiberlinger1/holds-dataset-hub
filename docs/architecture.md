@@ -33,8 +33,9 @@ browser ── hub-web (nginx: website, /api/ ──► hub-backend (Go) ──�
 
 **Voting**
 
-- Anyone can vote on brand, model, type and size: one vote per hold, which can be changed.
-- Without an account, a person has 5 votes in total. After that they log in.
+- Anyone can vote on brand, model, type and size. An answer is saved as soon as it is clicked, and clicking it again
+  removes it. All answers for one hold are one vote.
+- Without an account, a person can vote on 5 holds. On the next hold the website asks them to log in.
 - Votes made before logging in move to the account.
 - A maintainer confirms the result. Votes alone never change the dataset.
 
