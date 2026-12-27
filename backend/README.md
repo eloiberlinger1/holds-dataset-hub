@@ -3,11 +3,19 @@
 Go program behind `/api`. How it fits in: [docs/architecture.md](../docs/architecture.md).
 
 ```text
-cmd/hub/              # "hub serve" and "hub healthcheck"
+cmd/hub/              # "hub serve", "hub import-votes" and "hub healthcheck"
 internal/config/      # settings from environment variables
 internal/database/    # connection, migrations, test databases
+internal/catalogue/   # copy of the holds and old votes from the dataset
 internal/httpapi/     # HTTP API
 ```
+
+## Commands
+
+- `hub serve` starts the API and syncs the catalogue from Hugging Face in the background.
+- `hub import-votes` syncs the holds once and copies the old votes of the dataset into the database.
+  Run it by hand after the first start, and again just before the domain moves.
+- `hub healthcheck` is used by Docker.
 
 ## Settings
 

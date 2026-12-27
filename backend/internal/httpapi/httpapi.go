@@ -13,8 +13,9 @@ import (
 )
 
 const (
-	healthPath   = "/api/health"
-	maxBodyBytes = 1 << 20
+	healthPath    = "/api/health"
+	cataloguePath = "/api/catalogue"
+	maxBodyBytes  = 1 << 20
 )
 
 // Database is what the API needs from the database.
@@ -22,8 +23,12 @@ type Database interface {
 	Ping(ctx context.Context) error
 }
 
+// CatalogueReader reads the catalogue for GET /api/catalogue. It is a function value so tests
+// can fake it without a database.
+type CatalogueReader func(ctx context.Context) (holds []json.RawMessage, manufacturers, holdTypes []string, err error)
+
 // New returns the handler for all API requests.
-func New(db Database, log *slog.Logger) http.Handler {
+func New(db Database, readCatalogue CatalogueReader, log *slog.Logger) http.Handler {
 	r := chi.NewRouter()
 	r.Use(logRequests(log), recoverPanics(log), middleware.RequestSize(maxBodyBytes))
 	r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
@@ -33,7 +38,30 @@ func New(db Database, log *slog.Logger) http.Handler {
 		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed")
 	})
 	r.Get(healthPath, health(db, log))
+	r.Get(cataloguePath, catalogue(readCatalogue, log))
 	return r
+}
+
+func catalogue(read CatalogueReader, log *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		holds, manufacturers, holdTypes, err := read(ctx)
+		if err != nil {
+			log.ErrorContext(ctx, "cannot read the catalogue", "error", err)
+			writeError(w, http.StatusInternalServerError, "internal_error")
+			return
+		}
+		if len(holds) == 0 {
+			writeError(w, http.StatusServiceUnavailable, "catalogue_not_ready")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"holds":         holds,
+			"manufacturers": manufacturers,
+			"hold_types":    holdTypes,
+		})
+	}
 }
 
 func health(db Database, log *slog.Logger) http.HandlerFunc {

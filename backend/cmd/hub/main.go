@@ -1,11 +1,13 @@
 // Command hub is the backend of the climbing holds website.
 //
 //	hub serve        update the database schema, then answer requests
+//	hub import-votes copy the old votes of the dataset into the database
 //	hub healthcheck  exit with 0 if a server on this machine is healthy; used by Docker
 package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -16,12 +18,13 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/setrsoft/holds-dataset-hub/backend/internal/catalogue"
 	"github.com/setrsoft/holds-dataset-hub/backend/internal/config"
 	"github.com/setrsoft/holds-dataset-hub/backend/internal/database"
 	"github.com/setrsoft/holds-dataset-hub/backend/internal/httpapi"
 )
 
-const usage = "usage: hub serve | healthcheck"
+const usage = "usage: hub serve | import-votes | healthcheck"
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -39,6 +42,8 @@ func run(ctx context.Context, args []string) error {
 	switch args[0] {
 	case "serve":
 		return serve(ctx)
+	case "import-votes":
+		return importVotes(ctx)
 	case "healthcheck":
 		return healthcheck(ctx, config.ListenAddr(os.Getenv))
 	default:
@@ -62,12 +67,27 @@ func serve(ctx context.Context) error {
 	}
 	slog.Info("database is up to date", "migrations_applied", applied)
 
+	// In the background, so the website also starts when Hugging Face is down. It has to stop before
+	// the pool closes, also when serve ends because of an error.
+	syncCtx, stopSync := context.WithCancel(ctx)
+	syncDone := make(chan struct{})
+	go func() {
+		defer close(syncDone)
+		catalogue.Run(syncCtx, pool, catalogue.NewClient(), slog.Default())
+	}()
+	defer func() {
+		stopSync()
+		<-syncDone
+	}()
+
 	listener, err := new(net.ListenConfig).Listen(ctx, "tcp", cfg.ListenAddr)
 	if err != nil {
 		return err
 	}
 	server := &http.Server{
-		Handler:           httpapi.New(pool, slog.Default()),
+		Handler: httpapi.New(pool, func(ctx context.Context) ([]json.RawMessage, []string, []string, error) {
+			return catalogue.Read(ctx, pool)
+		}, slog.Default()),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -87,6 +107,32 @@ func serve(ctx context.Context) error {
 	stopCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	return server.Shutdown(stopCtx)
+}
+
+// importVotes checks the settings, migrates, syncs the holds and copies the old votes of the
+// dataset into the database. It is run by hand, not on a schedule.
+func importVotes(ctx context.Context) error {
+	if _, err := config.Load(os.Getenv); err != nil {
+		return err
+	}
+	pool, err := database.Open(ctx)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	if _, err := database.Migrate(ctx, pool); err != nil {
+		return err
+	}
+	client := catalogue.NewClient()
+	if err := catalogue.Sync(ctx, pool, client); err != nil {
+		return err
+	}
+	count, err := catalogue.ImportVotes(ctx, pool, client)
+	if err != nil {
+		return err
+	}
+	slog.Info("imported votes", "count", count)
+	return nil
 }
 
 func healthcheck(ctx context.Context, listenAddr string) error {
