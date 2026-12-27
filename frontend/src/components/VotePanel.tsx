@@ -86,7 +86,7 @@ export function VotePanel({ hold, creationOptions, onNotice }: VotePanelProps) {
       const result = await putVote(hold.id, next)
       saved.current = result.mine ?? NO_ANSWERS
       setData(result)
-      onNotice({ text: next[field] === null ? 'Vote removed' : 'Vote saved' })
+      onNotice({ text: next[field] === null ? 'Answer removed' : 'Vote saved' })
     } catch (error) {
       if (error instanceof LoginRequiredError) {
         setIsLoginOpen(true)
@@ -190,7 +190,10 @@ function Question({ label, known, counts, options, allowsOther, answer, onAnswer
               key={value.toLowerCase()}
               type="button"
               aria-pressed={isMine}
-              onClick={() => onAnswer(value)}
+              onClick={(event) => {
+                // The second click of a double-click would remove the answer again.
+                if (event.detail < 2) onAnswer(value)
+              }}
               className={`inline-flex max-w-full items-center gap-2 rounded-full border px-4 py-2 text-sm transition ${
                 isMine
                   ? 'border-sky-500 bg-sky-500/15 font-medium text-sky-800 dark:text-sky-200'
@@ -240,7 +243,7 @@ function OtherAnswer({ label, placeholder, options, answer, onAnswer }: OtherAns
   function submit(value: string) {
     setText('')
     // Typing the answer that is already chosen must not remove it.
-    if (value.trim() && !isSame(value.trim(), answer)) onAnswer(value.trim())
+    if (isKnown(value) && !isSame(value.trim(), answer)) onAnswer(value.trim())
   }
 
   return (

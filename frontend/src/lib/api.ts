@@ -104,7 +104,7 @@ export class LoginRequiredError extends Error {}
 
 async function voteRequest(url: string, init?: RequestInit): Promise<VoteResponse> {
   const response = await fetch(url, init).catch((error: unknown) => {
-    if (init?.signal?.aborted) throw error
+    if (error instanceof DOMException && error.name === 'AbortError') throw error
     throw new Error('The server did not answer. Please check your connection and try again.')
   })
   if (!response.ok) {
@@ -149,6 +149,7 @@ export function putVote(holdId: number, values: VoteValues): Promise<VoteRespons
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(values),
+      signal: AbortSignal.timeout(15_000), // the next votes wait for this one
     }),
   )
   saving = result.catch(() => undefined)
