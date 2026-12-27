@@ -71,7 +71,7 @@ browser ── hub-web (nginx: website, /api/ ──► hub-backend (Go) ──�
 - [x] Foundation: backend, database, containers, automated checks
 - [x] Catalogue: import the holds and existing votes, and serve the holds to the website
 - [x] Voting: anyone can vote on brand, model, type and size, 5 votes per visitor without an account
-- [ ] Login: with Hugging Face or Google, the votes move to the account
+- [x] Login: with Hugging Face or Google, the votes move to the account
 - [ ] Identification: maintainer page and the routine that updates Hugging Face
 - [ ] Adding holds: upload, review and contributor dashboard
 - [ ] Move `dataset.setrsoft.com` from GitHub Pages to Coolify

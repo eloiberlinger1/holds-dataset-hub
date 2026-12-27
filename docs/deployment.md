@@ -17,8 +17,10 @@ database.
    | --- | --- |
    | `POSTGRES_PASSWORD` | Required. Create it with `openssl rand -hex 32`. It only takes effect when the database is created. |
    | `PUBLIC_URL` | Address of the website, for example `https://dataset.setrsoft.com`. Default `https://dataset.setrsoft.com`. |
-   | `VITE_HF_OAUTH_CLIENT_ID` | Client ID of the Hugging Face OAuth app. Public. |
+   | `VITE_HF_OAUTH_CLIENT_ID` | Client ID of the Hugging Face OAuth app for the Add hold page. Public. |
    | `VITE_ANONYMOUS_UPLOAD_URL` | Service that receives holds sent without an account. Public. |
+   | `HF_OAUTH_CLIENT_ID`, `HF_OAUTH_CLIENT_SECRET` | Hugging Face OAuth app for voting login. Both must be set together. |
+   | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | Google OAuth app for voting login. Both must be set together. |
 
 3. Give the domain to `hub-web`, port 80. `hub-backend` and `hub-db` must not have one.
 4. Turn on daily backups before the database holds real votes, and try to restore one. The database is the only place
@@ -34,3 +36,26 @@ Test on another domain first. `dataset.setrsoft.com` moves by changing its DNS r
 from GitHub Pages afterwards.
 
 `scripts/check-production-stack.sh` builds and starts this file on your computer, checks it and removes it again.
+
+## Creating the OAuth apps
+
+### Hugging Face
+
+1. Go to [huggingface.co/settings/applications/new](https://huggingface.co/settings/applications/new) and create a new OAuth app.
+2. Set the callback address to `PUBLIC_URL` + `/api/login/huggingface/callback`, for example:
+   - Localhost: `http://localhost:5176/api/login/huggingface/callback`
+   - Production: `https://dataset.setrsoft.com/api/login/huggingface/callback`
+3. Copy the client ID and client secret into `HF_OAUTH_CLIENT_ID` and `HF_OAUTH_CLIENT_SECRET`.
+
+The hub asks only for the `openid profile` scopes, never for write access to someone's Hugging Face account.
+
+### Google
+
+1. Go to [console.cloud.google.com/apis/credentials](https://console.cloud.google.com/apis/credentials) and create
+   OAuth credentials (Web application).
+2. Add an authorized redirect URI: `PUBLIC_URL` + `/api/login/google/callback`, for example:
+   - Localhost: `http://localhost:5176/api/login/google/callback`
+   - Production: `https://dataset.setrsoft.com/api/login/google/callback`
+3. Copy the client ID and client secret into `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET`.
+
+The hub asks only for the `openid profile` scopes. No email address is requested or stored.
