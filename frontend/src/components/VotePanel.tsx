@@ -2,6 +2,8 @@ import { useEffect, useId, useState } from 'react'
 import { LoaderCircle } from 'lucide-react'
 
 import { fetchVotes, putVote } from '../lib/api'
+import { useBackendAuth } from '../contexts/useBackendAuth'
+import { LoginButtons } from './LoginMenu'
 
 import type { VoteCount, VoteResponse, VoteValues } from '../lib/api'
 import type { CreationOptions, DerivedHold } from '../types/registry'
@@ -40,6 +42,7 @@ interface VotePanelProps {
 
 /** Render it with the hold's ID as key, so another hold starts with an empty panel. */
 export function VotePanel({ hold, creationOptions }: VotePanelProps) {
+  const { accountName, logins } = useBackendAuth()
   const [data, setData] = useState<VoteResponse | null>(null)
   const [draft, setDraft] = useState<Draft>(toDraft(null))
   const [error, setError] = useState<string | null>(null)
@@ -68,6 +71,8 @@ export function VotePanel({ hold, creationOptions }: VotePanelProps) {
     size: SIZES,
   }
 
+  // votes_left is null for an account (no limit). A visitor has used up their votes when
+  // votes_left is 0 and they have not voted on this hold yet.
   const isUsedUp = data !== null && data.votes_left === 0 && data.mine === null
   const mine = toDraft(data?.mine ?? null)
   const hasChanged = FIELDS.some(({ field }) => draft[field].trim() !== mine[field])
@@ -133,9 +138,13 @@ export function VotePanel({ hold, creationOptions }: VotePanelProps) {
           </div>
 
           {isUsedUp ? (
-            <p className="mt-6 text-sm text-slate-600 dark:text-slate-300">
-              You have used your {MAX_VOTES} votes. Soon you can log in to vote on more holds.
-            </p>
+            <div className="mt-6 space-y-3">
+              <p className="text-sm text-slate-600 dark:text-slate-300">
+                You have used your {MAX_VOTES} votes.
+                {logins.length > 0 && !accountName && ' Log in to vote on more holds.'}
+              </p>
+              {!accountName && <LoginButtons hold={hold.id} />}
+            </div>
           ) : (
             <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2">
               <button
@@ -146,9 +155,11 @@ export function VotePanel({ hold, creationOptions }: VotePanelProps) {
                 {isSaving && <LoaderCircle className="h-3.5 w-3.5 animate-spin" />}
                 {data.mine ? 'Change my vote' : 'Vote'}
               </button>
-              <span className="text-sm text-slate-500 dark:text-slate-400">
-                {data.votes_left} of {MAX_VOTES} votes left
-              </span>
+              {data.votes_left !== null && (
+                <span className="text-sm text-slate-500 dark:text-slate-400">
+                  {data.votes_left} of {MAX_VOTES} votes left
+                </span>
+              )}
             </div>
           )}
         </form>

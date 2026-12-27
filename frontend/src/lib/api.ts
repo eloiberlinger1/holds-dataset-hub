@@ -82,7 +82,8 @@ export interface VoteResults {
 export interface VoteResponse {
   results: VoteResults
   mine: VoteValues | null
-  votes_left: number
+  /** null means no limit (the voter has an account). */
+  votes_left: number | null
 }
 
 /** The values of a vote. null means no opinion. */
@@ -91,6 +92,11 @@ export interface VoteValues {
   model: string | null
   type: string | null
   size: string | null
+}
+
+export interface MeResponse {
+  account: { name: string } | null
+  logins: string[]
 }
 
 async function voteRequest(url: string, init?: RequestInit): Promise<VoteResponse> {
@@ -113,7 +119,7 @@ function voteErrorMessage(status: number, code: string | undefined): string {
     case 'invalid_vote':
       return 'This vote is not valid. Please choose a value again.'
     case 'login_required':
-      return 'You have used your 5 votes. Soon you can log in to vote on more holds.'
+      return 'You have used your 5 votes.'
     case 'not_found':
       return 'This hold does not exist.'
     case 'too_many_visitors':
@@ -137,4 +143,32 @@ export function putVote(holdId: number, values: VoteValues): Promise<VoteRespons
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(values),
   })
+}
+
+/** The account of the current session and the login providers on offer. */
+export async function fetchMe(signal?: AbortSignal): Promise<MeResponse> {
+  const response = await fetch('/api/me', { signal }).catch((error: unknown) => {
+    if (signal?.aborted) throw error
+    throw new Error('The server did not answer. Please check your connection and try again.')
+  })
+  if (!response.ok) {
+    throw new Error(`The server did not answer (${response.status}).`)
+  }
+  return (await response.json()) as MeResponse
+}
+
+/** Log out: delete the session and the cookie. */
+export async function logout(): Promise<void> {
+  const response = await fetch('/api/logout', { method: 'POST' }).catch(() => {
+    throw new Error('The server did not answer. Please check your connection and try again.')
+  })
+  if (!response.ok && response.status !== 204) {
+    throw new Error(`The server did not answer (${response.status}).`)
+  }
+}
+
+/** Start the login flow with a provider. hold is the optional hold to return to. */
+export function loginUrl(provider: string, hold?: number): string {
+  const params = hold ? `?hold=${hold}` : ''
+  return `/api/login/${provider}${params}`
 }

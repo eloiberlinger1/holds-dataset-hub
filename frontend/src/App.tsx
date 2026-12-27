@@ -1,6 +1,7 @@
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 
 import { AuthProvider } from './contexts/AuthContext'
+import { BackendAuthProvider } from './contexts/BackendAuthContext'
 import { AddHoldPage } from './pages/AddHoldPage'
 import { HomePage } from './pages/HomePage'
 
@@ -10,12 +11,14 @@ const basename = import.meta.env.BASE_URL.replace(/\/$/, '') || '/'
 function App() {
   return (
     <AuthProvider>
-      <BrowserRouter basename={basename}>
-        <Routes>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/add-hold" element={<AddHoldPage />} />
-        </Routes>
-      </BrowserRouter>
+      <BackendAuthProvider>
+        <BrowserRouter basename={basename}>
+          <Routes>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/add-hold" element={<AddHoldPage />} />
+          </Routes>
+        </BrowserRouter>
+      </BackendAuthProvider>
     </AuthProvider>
   )
 }
