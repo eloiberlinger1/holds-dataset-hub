@@ -58,7 +58,7 @@ func TestResponses(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			status, body := request(t, New(tt.db, tt.catalogue, Votes{}, Login{}, quiet), tt.method, tt.path)
+			status, body := request(t, New(tt.db, tt.catalogue, Votes{}, Login{}, nil, quiet), tt.method, tt.path)
 			if status != tt.status || body != tt.body {
 				t.Errorf("got %d %s, want %d %s", status, body, tt.status, tt.body)
 			}
@@ -78,7 +78,7 @@ func TestPanicBecomesError(t *testing.T) {
 
 func TestLogHasNoPersonalData(t *testing.T) {
 	var out bytes.Buffer
-	h := New(fakeDB{}, fakeCatalogue(nil, nil, nil, nil), Votes{}, Login{}, slog.New(slog.NewTextHandler(&out, nil)))
+	h := New(fakeDB{}, fakeCatalogue(nil, nil, nil, nil), Votes{}, Login{}, nil, slog.New(slog.NewTextHandler(&out, nil)))
 	request(t, h, "GET", "/api/nothing?code=secret-login-code") // httptest sends from 192.0.2.1
 
 	line := out.String()

@@ -40,10 +40,19 @@ type Values struct {
 	Size         *string `json:"size"`
 }
 
-// Count is one value with how many votes it got.
+// List returns the values in the order of Fields.
+func (v Values) List() [4]*string {
+	return [4]*string{v.Manufacturer, v.Model, v.Type, v.Size}
+}
+
+// Fields are the names of the values.
+var Fields = [4]string{"manufacturer", "model", "type", "size"}
+
+// Count is one value with how many votes it got. Only maintainers get hidden values.
 type Count struct {
-	Value string `json:"value"`
-	Votes int    `json:"votes"`
+	Value  string `json:"value"`
+	Votes  int    `json:"votes"`
+	Hidden bool   `json:"hidden,omitempty"`
 }
 
 // Results holds the vote counts of the four fields of a hold. Spellings that differ only in
@@ -143,7 +152,7 @@ func (s *Store) Cast(ctx context.Context, holdID int64, voter Voter, tokenHash [
 		return Response{}, ErrNotFound
 	}
 
-	cleaned, err := cleanValues(ctx, tx, values)
+	cleaned, err := CleanValues(ctx, tx, values)
 	if err != nil {
 		return Response{}, err
 	}
@@ -217,32 +226,70 @@ func (s *Store) HoldState(ctx context.Context, holdID int64, voter Voter) (Respo
 	return resp, nil
 }
 
-// results counts the votes of a hold for each of the four fields. Imported votes count too.
+// results counts the votes of a hold, without the hidden answers. Imported votes count too.
 func (s *Store) results(ctx context.Context, holdID int64) (Results, error) {
+	hidden, err := HiddenAnswers(ctx, s.pool)
+	if err != nil {
+		return Results{}, err
+	}
 	rows, err := s.pool.Query(ctx, `SELECT manufacturer, model, type, size FROM vote WHERE hold_id = $1`, holdID)
 	if err != nil {
 		return Results{}, err
 	}
-	defer rows.Close()
-	var counters [4]counter
-	for rows.Next() {
-		var values [4]*string
-		if err := rows.Scan(&values[0], &values[1], &values[2], &values[3]); err != nil {
-			return Results{}, err
-		}
-		for i, v := range values {
-			counters[i].add(v)
-		}
-	}
-	if err := rows.Err(); err != nil {
+	votes, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Values])
+	if err != nil {
 		return Results{}, err
 	}
-	return Results{
-		Manufacturer: counters[0].counts(),
-		Model:        counters[1].counts(),
-		Type:         counters[2].counts(),
-		Size:         counters[3].counts(),
-	}, nil
+	results := CountVotes(votes, hidden)
+	for _, counts := range []*[]Count{&results.Manufacturer, &results.Model, &results.Type, &results.Size} {
+		*counts = slices.DeleteFunc(*counts, func(c Count) bool { return c.Hidden })
+	}
+	return results, nil
+}
+
+// CountVotes counts the votes for each of the four fields and marks the hidden answers.
+func CountVotes(votes []Values, hidden Hidden) Results {
+	var counters [4]counter
+	for _, vote := range votes {
+		for i, value := range vote.List() {
+			counters[i].add(value)
+		}
+	}
+	var counts [4][]Count
+	for i, c := range counters {
+		counts[i] = c.counts()
+		for j := range counts[i] {
+			counts[i][j].Hidden = hidden.Has(Fields[i], counts[i][j].Value)
+		}
+	}
+	return Results{Manufacturer: counts[0], Model: counts[1], Type: counts[2], Size: counts[3]}
+}
+
+// Hidden holds the answers that nobody should see.
+type Hidden map[hiddenAnswer]bool
+
+type hiddenAnswer struct{ Field, Value string }
+
+// Has reports whether an answer is hidden, in any spelling that is counted together with the hidden one.
+func (h Hidden) Has(field, value string) bool {
+	return h[hiddenAnswer{field, strings.ToLower(value)}]
+}
+
+// HiddenAnswers reads all hidden answers.
+func HiddenAnswers(ctx context.Context, q catalogue.Querier) (Hidden, error) {
+	rows, err := q.Query(ctx, `SELECT field, value FROM hidden_answer`)
+	if err != nil {
+		return nil, err
+	}
+	answers, err := pgx.CollectRows(rows, pgx.RowToStructByPos[hiddenAnswer])
+	if err != nil {
+		return nil, err
+	}
+	hidden := Hidden{}
+	for _, answer := range answers {
+		hidden[answer] = true
+	}
+	return hidden, nil
 }
 
 // mine returns the own vote of the voter on the hold and how many holds the voter voted on.
@@ -282,9 +329,9 @@ func votedHoldIDs(ctx context.Context, q catalogue.Querier, column string, id in
 	return held, rows.Err()
 }
 
-// cleanValues trims the values and checks them: at most 100 characters, no control characters,
+// CleanValues trims the values and checks them: at most 100 characters, no control characters,
 // a hold type that exists, and the known spelling of a manufacturer.
-func cleanValues(ctx context.Context, q catalogue.Querier, values Values) (Values, error) {
+func CleanValues(ctx context.Context, q catalogue.Querier, values Values) (Values, error) {
 	known, err := catalogue.KnownManufacturers(ctx, q)
 	if err != nil {
 		return Values{}, err

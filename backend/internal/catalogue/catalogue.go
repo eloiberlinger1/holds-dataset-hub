@@ -177,9 +177,14 @@ func Run(ctx context.Context, pool *pgxpool.Pool, client *Client, log *slog.Logg
 
 // Read returns the holds of the newest sync (their metadata as raw JSON, ordered by id), the
 // manufacturers sorted without regard to case, and the hold types. The slices are never nil.
+// The values that a maintainer confirmed replace those of the dataset.
 func Read(ctx context.Context, pool *pgxpool.Pool) (holds []json.RawMessage, manufacturers []string, holdTypes []string, err error) {
-	holds, err = column[json.RawMessage](ctx, pool, `SELECT metadata FROM hold
-		WHERE synced_at = (SELECT max(synced_at) FROM hold) ORDER BY id`)
+	holds, err = column[json.RawMessage](ctx, pool, `SELECT CASE WHEN i.hold_id IS NULL THEN h.metadata
+			ELSE h.metadata || jsonb_build_object(
+				'manufacturer', coalesce(i.manufacturer, 'unknown'), 'model', coalesce(i.model, 'unknown'),
+				'type', coalesce(i.type, 'unknown'), 'size', coalesce(i.size, 'unknown')) END
+		FROM hold h LEFT JOIN identification i ON i.hold_id = h.id
+		WHERE h.synced_at = (SELECT max(synced_at) FROM hold) ORDER BY h.id`)
 	if err != nil {
 		return nil, nil, nil, err
 	}

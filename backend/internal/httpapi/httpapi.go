@@ -15,20 +15,22 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
+	"github.com/setrsoft/holds-dataset-hub/backend/internal/identify"
 	"github.com/setrsoft/holds-dataset-hub/backend/internal/login"
 	"github.com/setrsoft/holds-dataset-hub/backend/internal/vote"
 )
 
 const (
-	healthPath    = "/api/health"
-	cataloguePath = "/api/catalogue"
-	votesPath     = "/api/holds/{id}/votes"
-	votePath      = "/api/holds/{id}/vote"
-	mePath        = "/api/me"
-	logoutPath    = "/api/logout"
-	loginPath     = "/api/login/{provider}"
-	callbackPath  = "/api/login/{provider}/callback"
-	maxBodyBytes  = 1 << 20
+	healthPath     = "/api/health"
+	cataloguePath  = "/api/catalogue"
+	votesPath      = "/api/holds/{id}/votes"
+	votePath       = "/api/holds/{id}/vote"
+	mePath         = "/api/me"
+	logoutPath     = "/api/logout"
+	loginPath      = "/api/login/{provider}"
+	callbackPath   = "/api/login/{provider}/callback"
+	maintainerPath = "/api/maintainer"
+	maxBodyBytes   = 1 << 20
 )
 
 // Database is what the API needs from the database.
@@ -56,7 +58,7 @@ type Login struct {
 }
 
 // New returns the handler for all API requests.
-func New(db Database, readCatalogue CatalogueReader, votes Votes, loginCfg Login, log *slog.Logger) http.Handler {
+func New(db Database, readCatalogue CatalogueReader, votes Votes, loginCfg Login, identifications *identify.Store, log *slog.Logger) http.Handler {
 	// Writing requests from another origin are refused, unless it is the website itself. This
 	// matters in development, where the website is on another port than the API.
 	protection := http.NewCrossOriginProtection()
@@ -88,6 +90,13 @@ func New(db Database, readCatalogue CatalogueReader, votes Votes, loginCfg Login
 	r.Post(logoutPath, h.Logout)
 	r.Get(loginPath, h.Start)
 	r.Get(callbackPath, h.Callback)
+
+	r.Route(maintainerPath, func(r chi.Router) {
+		r.Use(maintainerOnly(votes.LoginStore, log))
+		r.Get("/holds", maintainerHolds(identifications, log))
+		r.Put("/holds/{id}", confirmHold(identifications, log))
+		r.Put("/hidden-answers", hideAnswer(identifications, log))
+	})
 	return r
 }
 
@@ -159,7 +168,7 @@ func putVote(votes Votes, log *slog.Logger) http.HandlerFunc {
 			writeError(w, http.StatusNotFound, "not_found")
 			return
 		}
-		values, err := parseVoteBody(r)
+		values, err := parseBody[vote.Values](r)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "invalid_vote")
 			return
@@ -238,19 +247,18 @@ func pathHoldID(r *http.Request) (int64, bool) {
 	return id, true
 }
 
-// parseVoteBody decodes the body of PUT /api/holds/{id}/vote: strings or null. Unknown fields
-// are refused.
-func parseVoteBody(r *http.Request) (vote.Values, error) {
+// parseBody decodes a JSON body. Unknown fields are refused.
+func parseBody[T any](r *http.Request) (T, error) {
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
-	var values vote.Values
-	if err := dec.Decode(&values); err != nil {
-		return vote.Values{}, err
+	var body T
+	if err := dec.Decode(&body); err != nil {
+		return body, err
 	}
 	if err := dec.Decode(&struct{}{}); err != io.EOF {
-		return vote.Values{}, errors.New("trailing data after the vote")
+		return body, errors.New("trailing data after the body")
 	}
-	return values, nil
+	return body, nil
 }
 
 func writeVoteError(ctx context.Context, w http.ResponseWriter, err error, log *slog.Logger) {

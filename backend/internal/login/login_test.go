@@ -83,7 +83,7 @@ func testAPI(t *testing.T) (http.Handler, *pgxpool.Pool, *Handlers) {
 		t.Fatal(err)
 	}
 	provider := fakeProvider(t, "user-123", "preferred_username", "testuser")
-	store := NewStore(pool)
+	store := NewStore(pool, nil)
 	var out bytes.Buffer
 	h := NewHandlers(store, map[string]Provider{provider.Name: provider}, "http://localhost:5176", slog.New(slog.NewTextHandler(&out, nil)))
 
@@ -794,7 +794,7 @@ func TestMeWithoutProviderConfigured(t *testing.T) {
 	if _, err := database.Migrate(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
-	store := NewStore(pool)
+	store := NewStore(pool, nil)
 	h := NewHandlers(store, map[string]Provider{}, "http://localhost:5176", slog.New(slog.DiscardHandler))
 
 	r := chi.NewRouter()

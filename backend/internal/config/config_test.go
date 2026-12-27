@@ -1,6 +1,7 @@
 package config
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -131,6 +132,29 @@ func TestLoadNamesEveryMissingSettingButNoValue(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "PGPASSWORD") || strings.Contains(err.Error(), "secret") {
 		t.Errorf("error %q names a setting that is present, or shows its value", err)
+	}
+}
+
+func TestMaintainers(t *testing.T) {
+	const a, b = "0123456789abcdef01234567", "fedcba9876543210fedcba98"
+	for _, tt := range []struct {
+		name, value string
+		want        []string
+		wantErr     bool
+	}{
+		{"not set", " ", nil, false},
+		{"two", a + ", " + b, []string{a, b}, false},
+		{"too short", "abc", nil, true},
+		{"too long", a + "0", nil, true},
+		{"a name", "some-user-name-of-24-char", nil, true},
+		{"empty entry", a + ",", nil, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := parseMaintainers(tt.value)
+			if (err != nil) != tt.wantErr || !slices.Equal(got, tt.want) {
+				t.Errorf("got %v, %v", got, err)
+			}
+		})
 	}
 }
 

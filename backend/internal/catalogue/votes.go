@@ -190,8 +190,8 @@ func parseVoteList(data []byte, holdID int64) ([]vote, error) {
 		}
 		votes = append(votes, vote{
 			holdID:       holdID,
-			manufacturer: cleanPtr(v.Manufacturer),
-			model:        cleanPtr(v.Model),
+			manufacturer: Known(v.Manufacturer),
+			model:        Known(v.Model),
 			fileRating:   v.FileRating,
 			createdAt:    createdAt,
 		})
@@ -215,18 +215,18 @@ func parseVoteObject(data []byte, holdID int64) ([]vote, error) {
 	for _, v := range object {
 		votes = append(votes, vote{
 			holdID:       holdID,
-			manufacturer: cleanPtr(v.Manufacturer),
-			model:        cleanPtr(v.Model),
-			holdType:     cleanPtr(v.Type),
-			size:         cleanPtr(v.Size),
+			manufacturer: Known(v.Manufacturer),
+			model:        Known(v.Model),
+			holdType:     Known(v.Type),
+			size:         Known(v.Size),
 			createdAt:    time.UnixMilli(v.Timestamp).UTC(),
 		})
 	}
 	return votes, nil
 }
 
-// cleanPtr turns "unknown", "" and null into nil, and trims the result.
-func cleanPtr(s *string) *string {
+// Known turns "unknown", "" and null into nil, and trims the result.
+func Known(s *string) *string {
 	v := cleanValue(s)
 	if v == "" {
 		return nil

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
 	"strings"
 )
 
@@ -20,6 +21,8 @@ type Config struct {
 	// offered only when both its values are set.
 	HuggingFace *OAuthCredentials
 	Google      *OAuthCredentials
+	// Maintainers are the Hugging Face user IDs of the people who confirm identifications.
+	Maintainers []string
 }
 
 // OAuthCredentials are the client ID and secret of one OAuth provider.
@@ -55,12 +58,35 @@ func Load(getenv func(string) string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	maintainers, err := parseMaintainers(getenv("MAINTAINERS"))
+	if err != nil {
+		return Config{}, err
+	}
 	return Config{
 		ListenAddr:  ListenAddr(getenv),
 		PublicURL:   publicURL,
 		HuggingFace: huggingFace,
 		Google:      google,
+		Maintainers: maintainers,
 	}, nil
+}
+
+var huggingFaceUserID = regexp.MustCompile(`^[0-9a-f]{24}$`)
+
+// parseMaintainers reads user IDs separated by commas. They are IDs, not names: a name can be given up and
+// taken by someone else.
+func parseMaintainers(raw string) ([]string, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, nil
+	}
+	ids := strings.Split(raw, ",")
+	for i, id := range ids {
+		ids[i] = strings.TrimSpace(id)
+		if !huggingFaceUserID.MatchString(ids[i]) {
+			return nil, fmt.Errorf("invalid MAINTAINERS entry %q: want a Hugging Face user ID, 24 characters 0-9 and a-f", ids[i])
+		}
+	}
+	return ids, nil
 }
 
 // oauthCredentials reads the client ID and secret of one provider. Both must be set or neither:

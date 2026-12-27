@@ -22,6 +22,7 @@ import (
 	"github.com/setrsoft/holds-dataset-hub/backend/internal/config"
 	"github.com/setrsoft/holds-dataset-hub/backend/internal/database"
 	"github.com/setrsoft/holds-dataset-hub/backend/internal/httpapi"
+	"github.com/setrsoft/holds-dataset-hub/backend/internal/identify"
 	"github.com/setrsoft/holds-dataset-hub/backend/internal/login"
 	"github.com/setrsoft/holds-dataset-hub/backend/internal/vote"
 )
@@ -94,7 +95,7 @@ func serve(ctx context.Context) error {
 		p := login.Google(cfg.Google.ClientID, cfg.Google.ClientSecret)
 		providers[p.Name] = p
 	}
-	loginStore := login.NewStore(pool)
+	loginStore := login.NewStore(pool, cfg.Maintainers)
 	loginHandlers := login.NewHandlers(loginStore, providers, cfg.PublicURL, slog.Default())
 
 	listener, err := new(net.ListenConfig).Listen(ctx, "tcp", cfg.ListenAddr)
@@ -109,7 +110,7 @@ func serve(ctx context.Context) error {
 			LoginStore: loginStore,
 			Limiter:    vote.NewAddressLimiter(time.Now),
 			PublicURL:  cfg.PublicURL,
-		}, httpapi.Login{Handlers: loginHandlers}, slog.Default()),
+		}, httpapi.Login{Handlers: loginHandlers}, identify.NewStore(pool), slog.Default()),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,

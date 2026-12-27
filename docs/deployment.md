@@ -21,6 +21,7 @@ database.
    | `VITE_ANONYMOUS_UPLOAD_URL` | Service that receives holds sent without an account. Public. |
    | `HF_OAUTH_CLIENT_ID`, `HF_OAUTH_CLIENT_SECRET` | Hugging Face OAuth app for voting login. Both must be set together. |
    | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | Google OAuth app for voting login. Both must be set together. |
+   | `MAINTAINERS` | Comma-separated Hugging Face user IDs of the maintainers (24 hexadecimal characters each). Find the ID: `_id` in `https://huggingface.co/api/users/<name>/overview`. Empty means nobody is a maintainer. |
 
 3. Give the domain to `hub-web`, port 80. `hub-backend` and `hub-db` must not have one.
 4. Turn on daily backups before the database holds real votes, and try to restore one. The database is the only place

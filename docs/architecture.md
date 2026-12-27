@@ -39,6 +39,14 @@ browser ── hub-web (nginx: website, /api/ ──► hub-backend (Go) ──�
 - Votes made before logging in move to the account.
 - A maintainer confirms the result. Votes alone never change the dataset.
 
+**Identification**
+
+- Maintainers are the Hugging Face users listed in `MAINTAINERS`. They work on the page `/review`.
+- A maintainer confirms all four values of a hold at once. Unknown is a value too, so a mistake can be taken back.
+- The website shows confirmed values at once. They win over the values in the dataset.
+- An answer that nobody should see can be hidden on all holds. The votes stay in the database, but are neither shown
+  nor counted.
+
 **Logging in**
 
 - With Hugging Face or Google. There are no passwords of our own.
@@ -73,7 +81,8 @@ browser ── hub-web (nginx: website, /api/ ──► hub-backend (Go) ──�
 - [x] Catalogue: import the holds and existing votes, and serve the holds to the website
 - [x] Voting: anyone can vote on brand, model, type and size, 5 votes per visitor without an account
 - [x] Login: with Hugging Face or Google, the votes move to the account
-- [ ] Identification: maintainer page and the routine that updates Hugging Face
+- [x] Identification: maintainers confirm what a hold is and hide abusive answers
+- [ ] Publishing: the routine that updates Hugging Face
 - [ ] Adding holds: upload, review and contributor dashboard
 - [ ] Move `dataset.setrsoft.com` from GitHub Pages to Coolify
 

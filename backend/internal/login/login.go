@@ -115,12 +115,13 @@ func (p Provider) config(publicURL string) *oauth2.Config {
 
 // Store reads and writes accounts, logins and sessions in the database.
 type Store struct {
-	pool *pgxpool.Pool
+	pool        *pgxpool.Pool
+	maintainers []string
 }
 
-// NewStore returns a store on the given pool.
-func NewStore(pool *pgxpool.Pool) *Store {
-	return &Store{pool: pool}
+// NewStore returns a store on the given pool. maintainers are Hugging Face user IDs.
+func NewStore(pool *pgxpool.Pool, maintainers []string) *Store {
+	return &Store{pool: pool, maintainers: maintainers}
 }
 
 // AccountBySession returns the account of the session with this token hash, or false when there
@@ -135,6 +136,15 @@ func (s *Store) AccountBySession(ctx context.Context, tokenHash []byte) (account
 		return 0, "", false, err
 	}
 	return accountID, name, true, nil
+}
+
+// IsMaintainer reports whether the account belongs to a maintainer. Only a Hugging Face login counts: the subject of
+// a Google login says nothing about a Hugging Face user.
+func (s *Store) IsMaintainer(ctx context.Context, accountID int64) (bool, error) {
+	var isMaintainer bool
+	err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM account_login
+		WHERE account_id = $1 AND provider = 'huggingface' AND subject = ANY($2))`, accountID, s.maintainers).Scan(&isMaintainer)
+	return isMaintainer, err
 }
 
 // DeleteSession removes a session.

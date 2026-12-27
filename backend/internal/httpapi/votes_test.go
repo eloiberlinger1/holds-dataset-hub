@@ -39,14 +39,14 @@ func newVoteAPI(t *testing.T) (http.Handler, *pgxpool.Pool) {
 	if _, err := pool.Exec(ctx, `INSERT INTO hold_type (name) VALUES ('jug')`); err != nil {
 		t.Fatal(err)
 	}
-	loginStore := login.NewStore(pool)
+	loginStore := login.NewStore(pool, nil)
 	loginHandlers := login.NewHandlers(loginStore, map[string]login.Provider{}, "http://localhost:5176", slog.New(slog.DiscardHandler))
 	h := New(fakeDB{}, fakeCatalogue(nil, nil, nil, nil), Votes{
 		Store:      vote.NewStore(pool),
 		LoginStore: loginStore,
 		Limiter:    vote.NewAddressLimiter(time.Now),
 		PublicURL:  "http://localhost:5176",
-	}, Login{Handlers: loginHandlers}, slog.New(slog.DiscardHandler))
+	}, Login{Handlers: loginHandlers}, nil, slog.New(slog.DiscardHandler))
 	return h, pool
 }
 
@@ -269,14 +269,14 @@ func TestVoteAPILogHasNoPersonalData(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	loginStore := login.NewStore(pool)
+	loginStore := login.NewStore(pool, nil)
 	loginHandlers := login.NewHandlers(loginStore, map[string]login.Provider{}, "http://localhost:5176", slog.New(slog.DiscardHandler))
 	h := New(fakeDB{}, fakeCatalogue(nil, nil, nil, nil), Votes{
 		Store:      vote.NewStore(pool),
 		LoginStore: loginStore,
 		Limiter:    vote.NewAddressLimiter(time.Now),
 		PublicURL:  "http://localhost:5176",
-	}, Login{Handlers: loginHandlers}, slog.New(slog.NewTextHandler(&out, nil)))
+	}, Login{Handlers: loginHandlers}, nil, slog.New(slog.NewTextHandler(&out, nil)))
 
 	token, err := vote.NewToken()
 	if err != nil {

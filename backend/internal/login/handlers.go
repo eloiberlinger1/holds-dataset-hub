@@ -205,7 +205,7 @@ func (h *Handlers) Me(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, resp)
 		return
 	}
-	_, name, found, err := h.Store.AccountBySession(ctx, hash)
+	accountID, name, found, err := h.Store.AccountBySession(ctx, hash)
 	if err != nil {
 		h.logError(r, "cannot find the session", err)
 		writeError(w, http.StatusInternalServerError, "internal_error")
@@ -215,7 +215,13 @@ func (h *Handlers) Me(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, resp)
 		return
 	}
-	resp["account"] = map[string]string{"name": name}
+	isMaintainer, err := h.Store.IsMaintainer(ctx, accountID)
+	if err != nil {
+		h.logError(r, "cannot check for a maintainer", err)
+		writeError(w, http.StatusInternalServerError, "internal_error")
+		return
+	}
+	resp["account"] = map[string]any{"name": name, "is_maintainer": isMaintainer}
 	writeJSON(w, http.StatusOK, resp)
 }
 
