@@ -140,6 +140,23 @@ func TestCastOneVotePerHold(t *testing.T) {
 	}
 }
 
+func TestCastWithoutValuesRemovesTheVote(t *testing.T) {
+	store, pool := newStore(t)
+	ctx := t.Context()
+	voter := Voter{ID: newVisitor(t, pool)}
+
+	if _, err := store.Cast(ctx, 1, voter, nil, Values{Manufacturer: str("Aix")}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.Cast(ctx, 1, voter, nil, Values{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Mine != nil || *got.VotesLeft != 5 || len(got.Results.Manufacturer) != 0 {
+		t.Errorf("vote is still there: %+v", got)
+	}
+}
+
 func TestCastLimitOfFive(t *testing.T) {
 	store, pool := newStore(t)
 	ctx := t.Context()

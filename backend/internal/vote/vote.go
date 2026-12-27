@@ -103,8 +103,9 @@ func (v Voter) column() string {
 }
 
 // Cast saves or changes the vote on a hold and returns the state of the hold after the vote.
-// One vote per hold and voter: casting again changes it. When the voter is zero (nobody), a
-// new visitor with tokenHash is created; the caller sets the cookie only after Cast succeeds.
+// One vote per hold and voter: casting again changes it, and casting without any value removes
+// it. When the voter is zero (nobody), a new visitor with tokenHash is created; the caller sets
+// the cookie only after Cast succeeds.
 //
 // The visitor's row is locked in the transaction, so that votes arriving at the same time are
 // serialized here and the limit of 5 holds cannot be exceeded. A hold that is not part of the
@@ -158,7 +159,15 @@ func (s *Store) Cast(ctx context.Context, holdID int64, voter Voter, tokenHash [
 		}
 	}
 
-	if _, err := tx.Exec(ctx, `INSERT INTO vote (hold_id, `+column+`, manufacturer, model, type, size, imported)
+	if cleaned == (Values{}) {
+		removed, err := tx.Exec(ctx, `DELETE FROM vote WHERE hold_id = $1 AND `+column+` = $2`, holdID, voter.ID)
+		if err != nil {
+			return Response{}, err
+		}
+		if removed.RowsAffected() == 0 {
+			return Response{}, ErrInvalid
+		}
+	} else if _, err := tx.Exec(ctx, `INSERT INTO vote (hold_id, `+column+`, manufacturer, model, type, size, imported)
 		VALUES ($1, $2, $3, $4, $5, $6, false)
 		ON CONFLICT (hold_id, `+column+`) DO UPDATE SET
 			manufacturer = EXCLUDED.manufacturer, model = EXCLUDED.model,
@@ -274,7 +283,7 @@ func votedHoldIDs(ctx context.Context, q catalogue.Querier, column string, id in
 }
 
 // cleanValues trims the values and checks them: at most 100 characters, no control characters,
-// a hold type that exists, and the known spelling of a manufacturer. At least one value is needed.
+// a hold type that exists, and the known spelling of a manufacturer.
 func cleanValues(ctx context.Context, q catalogue.Querier, values Values) (Values, error) {
 	known, err := catalogue.KnownManufacturers(ctx, q)
 	if err != nil {
@@ -306,9 +315,6 @@ func cleanValues(ctx context.Context, q catalogue.Querier, values Values) (Value
 		if !exists {
 			return Values{}, ErrInvalid
 		}
-	}
-	if out.Manufacturer == nil && out.Model == nil && out.Type == nil && out.Size == nil {
-		return Values{}, ErrInvalid
 	}
 	return out, nil
 }
