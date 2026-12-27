@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, LogOut } from 'lucide-react'
+import { Link } from 'react-router-dom'
 
 import { loginUrl } from '../lib/api'
 import { useBackendAuth } from '../contexts/useBackendAuth'
@@ -17,7 +18,7 @@ const providerLabels: Record<string, string> = {
 
 /** The login area of the top bar: a "Log in" menu or the account name with "Log out". */
 export function LoginMenu({ hold }: LoginMenuProps) {
-  const { accountName, logins, logout, isLoading, logoutError } = useBackendAuth()
+  const { accountName, isMaintainer, logins, logout, isLoading, logoutError } = useBackendAuth()
   const [menuOpen, setMenuOpen] = useState(false)
   const buttonRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -43,6 +44,14 @@ export function LoginMenu({ hold }: LoginMenuProps) {
     return (
       <div className="flex flex-col items-end gap-1">
         <div className="flex items-center gap-2 rounded-full border border-emerald-400/30 bg-emerald-500/10 px-3 py-1.5 text-sm text-emerald-800 dark:text-emerald-300">
+          {isMaintainer && (
+            <Link
+              to="/review"
+              className="mr-1 rounded-full border border-emerald-500/40 px-2 py-1 text-xs font-medium hover:bg-emerald-500/10"
+            >
+              Review votes
+            </Link>
+          )}
           <span className="font-medium">{accountName}</span>
           <button
             type="button"

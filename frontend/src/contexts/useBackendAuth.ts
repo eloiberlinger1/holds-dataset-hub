@@ -3,6 +3,8 @@ import { createContext, useContext } from 'react'
 export interface BackendAuthValue {
   /** The account name, or null when not logged in. */
   accountName: string | null
+  /** Whether the account is a maintainer. */
+  isMaintainer: boolean
   /** The providers offered by the backend (both credentials set). */
   logins: string[]
   isLoading: boolean

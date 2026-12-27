@@ -9,11 +9,13 @@ import type { BackendAuthValue } from './useBackendAuth'
 export function BackendAuthProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<{
     accountName: string | null
+    isMaintainer: boolean
     logins: string[]
     isLoading: boolean
     logoutError: string | null
   }>({
     accountName: null,
+    isMaintainer: false,
     logins: [],
     isLoading: HAS_BACKEND,
     logoutError: null,
@@ -26,6 +28,7 @@ export function BackendAuthProvider({ children }: { children: React.ReactNode })
         setState((s) => ({
           ...s,
           accountName: me.account?.name ?? null,
+          isMaintainer: me.account?.is_maintainer ?? false,
           logins: me.logins,
           isLoading: false,
         }))
@@ -34,6 +37,7 @@ export function BackendAuthProvider({ children }: { children: React.ReactNode })
         setState((s) => ({
           ...s,
           accountName: null,
+          isMaintainer: false,
           logins: [],
           isLoading: false,
         }))
@@ -60,6 +64,7 @@ export function BackendAuthProvider({ children }: { children: React.ReactNode })
 
   const value: BackendAuthValue = {
     accountName: state.accountName,
+    isMaintainer: state.isMaintainer,
     logins: state.logins,
     isLoading: state.isLoading,
     logoutError: state.logoutError,

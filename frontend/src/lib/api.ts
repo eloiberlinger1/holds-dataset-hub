@@ -70,6 +70,8 @@ function toGlobalIndex(data: CatalogueResponse): GlobalIndex {
 export interface VoteCount {
   value: string
   votes: number
+  /** Only maintainers get hidden answers. */
+  hidden?: boolean
 }
 
 export interface VoteResults {
@@ -95,7 +97,7 @@ export interface VoteValues {
 }
 
 export interface MeResponse {
-  account: { name: string } | null
+  account: { name: string; is_maintainer: boolean } | null
   logins: string[]
 }
 
@@ -182,4 +184,52 @@ export async function logout(): Promise<void> {
 export function loginUrl(provider: string, hold?: number): string {
   const params = hold ? `?hold=${hold}` : ''
   return `/api/login/${provider}${params}`
+}
+
+/** A hold as maintainers see it. */
+export interface ReviewHold {
+  id: number
+  /** The confirmed values, or else those of the dataset. null means unknown. */
+  values: VoteValues
+  results: VoteResults
+  has_new_answers: boolean
+  is_confirmed: boolean
+  is_published: boolean
+}
+
+async function maintainerRequest(path: string, init: RequestInit): Promise<Response> {
+  const response = await fetch(`/api/maintainer/${path}`, init).catch((error: unknown) => {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error
+    throw new Error('The server did not answer. Please check your connection and try again.')
+  })
+  if (response.status === 403) {
+    throw new Error('You are not logged in as a maintainer any more. Please log in again.')
+  }
+  if (!response.ok) throw new Error(`This did not work (${response.status}). Please try again.`)
+  return response
+}
+
+function put(body: unknown): RequestInit {
+  return {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(15_000),
+  }
+}
+
+export async function fetchReviewHolds(signal: AbortSignal): Promise<ReviewHold[]> {
+  const response = await maintainerRequest('holds', { signal })
+  return ((await response.json()) as { holds: ReviewHold[] }).holds
+}
+
+/** Save what a hold is: all four values at once. */
+export async function confirmHold(holdId: number, values: VoteValues): Promise<ReviewHold> {
+  const response = await maintainerRequest(`holds/${holdId}`, put(values))
+  return (await response.json()) as ReviewHold
+}
+
+/** Hide an answer on all holds, or show it again. */
+export async function setAnswerHidden(field: keyof VoteValues, value: string, hidden: boolean) {
+  await maintainerRequest('hidden-answers', put({ field, value, hidden }))
 }

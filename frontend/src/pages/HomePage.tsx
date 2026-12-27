@@ -10,6 +10,7 @@ import { Link } from 'react-router-dom'
 import { useRegistry } from '../hooks/useRegistry'
 import { filterHolds } from '../lib/registry'
 import { HF_OAUTH_CLIENT_ID, HAS_BACKEND } from '../lib/env'
+import { getInitialTheme, THEME_STORAGE_KEY } from '../lib/theme'
 import { useAuth } from '../contexts/useAuth'
 import { HuggingFaceLogo } from '../components/HuggingFaceLogo'
 import { Filters } from '../components/Filters'
@@ -23,21 +24,12 @@ import { Toast } from '../components/Toast'
 import type { Notice } from '../components/Toast'
 import type { DerivedHold, HoldFilters } from '../types/registry'
 
-const THEME_STORAGE_KEY = 'settersoft-registry.theme'
-
 const defaultFilters: HoldFilters = {
   search: '',
   manufacturers: [],
   holdTypes: [],
   status: 'all',
   needsAttentionOnly: false,
-}
-
-function getInitialTheme(): 'light' | 'dark' {
-  if (typeof window === 'undefined') return 'dark'
-  const stored = window.localStorage.getItem(THEME_STORAGE_KEY)
-  if (stored === 'light' || stored === 'dark') return stored
-  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
 }
 
 const heroHoldGlob = import.meta.glob<{ default: string } | string>(

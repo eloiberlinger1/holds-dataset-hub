@@ -1,32 +1,17 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Check, LoaderCircle } from 'lucide-react'
 
+import { answerOptions, FIELDS, isKnown, isSame } from '../lib/answers'
 import { fetchVotes, LoginRequiredError, putVote } from '../lib/api'
 import { LoginDialog } from './LoginDialog'
+import { OtherAnswer } from './OtherAnswer'
 
+import type { Field } from '../lib/answers'
 import type { VoteCount, VoteResponse, VoteValues } from '../lib/api'
 import type { CreationOptions, DerivedHold } from '../types/registry'
 import type { Notice } from './Toast'
 
-type Field = keyof VoteValues
-
-const FIELDS: { field: Field; label: string }[] = [
-  { field: 'manufacturer', label: 'Brand' },
-  { field: 'type', label: 'Type' },
-  { field: 'size', label: 'Size' },
-  { field: 'model', label: 'Model' },
-]
-const SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL']
 const NO_ANSWERS: VoteValues = { manufacturer: null, model: null, type: null, size: null }
-
-function isKnown(value: string | null | undefined) {
-  const text = value?.trim().toLowerCase()
-  return Boolean(text) && text !== 'unknown'
-}
-
-function isSame(left: string | null, right: string | null) {
-  return left?.toLowerCase() === right?.toLowerCase()
-}
 
 interface VotePanelProps {
   hold: DerivedHold
@@ -65,12 +50,7 @@ export function VotePanel({ hold, creationOptions, onNotice }: VotePanelProps) {
     return () => controller.abort()
   }, [hold.id])
 
-  const options: Record<Field, string[]> = {
-    manufacturer: (creationOptions?.manufacturers ?? []).filter(isKnown),
-    model: (creationOptions?.models ?? []).filter(isKnown),
-    type: (creationOptions?.holdTypes ?? []).filter(isKnown),
-    size: SIZES,
-  }
+  const options = answerOptions(creationOptions)
 
   async function answer(field: Field, value: string) {
     if (data?.votes_left === 0 && data.mine === null) {
@@ -123,14 +103,14 @@ export function VotePanel({ hold, creationOptions, onNotice }: VotePanelProps) {
       {data && (
         <>
           <div className="mt-5 space-y-6">
-            {FIELDS.map(({ field, label }) => (
+            {FIELDS.map(({ field, label, allowsOther }) => (
               <Question
                 key={field}
                 label={label}
                 known={isKnown(hold[field]) ? hold[field] : null}
                 counts={data.results[field]}
                 options={options[field]}
-                allowsOther={field === 'manufacturer' || field === 'model'}
+                allowsOther={allowsOther}
                 answer={answers[field]}
                 onAnswer={(value) => void answer(field, value)}
               />
@@ -224,56 +204,5 @@ function Question({ label, known, counts, options, allowsOther, answer, onAnswer
         )}
       </div>
     </div>
-  )
-}
-
-interface OtherAnswerProps {
-  label: string
-  placeholder: string
-  options: string[]
-  answer: string | null
-  onAnswer: (value: string) => void
-}
-
-/** Saves when a suggestion is picked, on Enter, and when the field is left. */
-function OtherAnswer({ label, placeholder, options, answer, onAnswer }: OtherAnswerProps) {
-  const id = useId()
-  const [text, setText] = useState('')
-
-  function submit(value: string) {
-    setText('')
-    // Typing the answer that is already chosen must not remove it.
-    if (isKnown(value) && !isSame(value.trim(), answer)) onAnswer(value.trim())
-  }
-
-  return (
-    <>
-      <input
-        list={id}
-        value={text}
-        aria-label={`Another ${label.toLowerCase()}`}
-        placeholder={placeholder}
-        maxLength={100}
-        autoComplete="off"
-        onChange={(event) => {
-          const { value } = event.target
-          const { inputType } = event.nativeEvent as InputEvent
-          // Browsers report a picked suggestion as a replacement or without a type, typing as "insertText".
-          const isPicked = !inputType || inputType === 'insertReplacementText'
-          if (isPicked && options.includes(value)) submit(value)
-          else setText(value)
-        }}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' && !event.nativeEvent.isComposing) submit(text)
-        }}
-        onBlur={() => submit(text)}
-        className="w-44 rounded-full border border-dashed border-slate-300 bg-transparent px-4 py-2 text-sm text-slate-900 outline-none focus:border-sky-400 dark:border-slate-700 dark:text-slate-100"
-      />
-      <datalist id={id}>
-        {options.map((option) => (
-          <option key={option} value={option} />
-        ))}
-      </datalist>
-    </>
   )
 }
