@@ -7,7 +7,8 @@ cmd/hub/              # "hub serve", "hub import-votes" and "hub healthcheck"
 internal/config/      # settings from environment variables
 internal/database/    # connection, migrations, test databases
 internal/catalogue/   # copy of the holds and old votes from the dataset
-internal/vote/        # votes of visitors on holds, without an account
+internal/vote/        # votes of visitors and accounts on holds
+internal/login/       # OAuth login with Hugging Face or Google, sessions and accounts
 internal/httpapi/     # HTTP API
 ```
 
@@ -26,6 +27,12 @@ internal/httpapi/     # HTTP API
 | `PGPORT` | Default `5432` |
 | `LISTEN_ADDR` | Default `:8000` |
 | `PUBLIC_URL` | Required. Address of the website, for example `https://dataset.setrsoft.com`: an http or https address without a path. The visitor cookie is Secure on https, and it is the one origin allowed to write from another origin. |
+| `HF_OAUTH_CLIENT_ID`, `HF_OAUTH_CLIENT_SECRET` | Optional. Hugging Face OAuth app credentials. Both must be set together; the provider is offered only when both are set. |
+| `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | Optional. Google OAuth app credentials. Both must be set together; the provider is offered only when both are set. |
+
+The callback address of an OAuth app is `PUBLIC_URL` + `/api/login/<provider>/callback`, for example
+`http://localhost:5176/api/login/huggingface/callback` in development or
+`https://dataset.setrsoft.com/api/login/google/callback` in production.
 
 ## Tests
 

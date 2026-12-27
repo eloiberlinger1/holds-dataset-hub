@@ -1,5 +1,6 @@
-// Package vote stores the votes of visitors on holds and counts the results. A visitor is a
-// browser without an account, recognized by a cookie whose token is only stored as its hash.
+// Package vote stores the votes on holds and counts the results. A vote belongs to a visitor
+// (a browser without an account, recognized by a cookie whose token is only stored as its hash)
+// or to an account (a person who logged in). Imported votes of the old website belong to nobody.
 package vote
 
 import (
@@ -54,11 +55,12 @@ type Results struct {
 	Size         []Count `json:"size"`
 }
 
-// Response is the answer of the voting endpoints. Mine is nil when the visitor has not voted on the hold.
+// Response is the answer of the voting endpoints. Mine is nil when the voter has not voted on
+// the hold. VotesLeft is nil for an account (no limit) and a number for a visitor.
 type Response struct {
 	Results   Results `json:"results"`
 	Mine      *Values `json:"mine"`
-	VotesLeft int     `json:"votes_left"`
+	VotesLeft *int    `json:"votes_left"`
 }
 
 // Store reads and writes votes in the database.
@@ -84,28 +86,52 @@ func (s *Store) VisitorByHash(ctx context.Context, hash []byte) (int64, bool, er
 	return id, true, nil
 }
 
-// Cast saves or changes the visitor's vote on a hold and returns the state of the hold after
-// the vote. One vote per hold: casting again changes it. When visitorID is 0, a new visitor
-// with tokenHash is created; the caller sets the cookie only after Cast succeeds.
+// Voter identifies who casts a vote. ID is the visitor or account id; IsAccount says which one.
+// The zero value means nobody. An account has no limit on votes; a visitor is limited to 5
+// holds.
+type Voter struct {
+	ID        int64
+	IsAccount bool
+}
+
+// column returns the vote table column that identifies the voter.
+func (v Voter) column() string {
+	if v.IsAccount {
+		return "account_id"
+	}
+	return "visitor_id"
+}
+
+// Cast saves or changes the vote on a hold and returns the state of the hold after the vote.
+// One vote per hold and voter: casting again changes it. When the voter is zero (nobody), a
+// new visitor with tokenHash is created; the caller sets the cookie only after Cast succeeds.
 //
 // The visitor's row is locked in the transaction, so that votes arriving at the same time are
 // serialized here and the limit of 5 holds cannot be exceeded. A hold that is not part of the
-// newest sync cannot be voted on.
-func (s *Store) Cast(ctx context.Context, holdID int64, visitorID int64, tokenHash []byte, values Values) (Response, error) {
+// newest sync cannot be voted on. A visitor that no longer exists (removed by a login) gets
+// ErrLoginRequired.
+func (s *Store) Cast(ctx context.Context, holdID int64, voter Voter, tokenHash []byte, values Values) (Response, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return Response{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	if visitorID == 0 {
-		if err := tx.QueryRow(ctx, `INSERT INTO visitor (token_hash) VALUES ($1) RETURNING id`, tokenHash).Scan(&visitorID); err != nil {
+	isNewVisitor := voter.ID == 0 && !voter.IsAccount
+	if isNewVisitor {
+		if err := tx.QueryRow(ctx, `INSERT INTO visitor (token_hash) VALUES ($1) RETURNING id`, tokenHash).Scan(&voter.ID); err != nil {
 			return Response{}, err
 		}
 	}
-	var locked int64
-	if err := tx.QueryRow(ctx, `SELECT id FROM visitor WHERE id = $1 FOR UPDATE`, visitorID).Scan(&locked); err != nil {
-		return Response{}, err
+	if !voter.IsAccount {
+		var locked int64
+		if err := tx.QueryRow(ctx, `SELECT id FROM visitor WHERE id = $1 FOR UPDATE`, voter.ID).Scan(&locked); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				// The visitor was removed by a login; the person must log in again.
+				return Response{}, ErrLoginRequired
+			}
+			return Response{}, err
+		}
 	}
 
 	exists, err := catalogue.HasHold(ctx, tx, holdID)
@@ -121,31 +147,34 @@ func (s *Store) Cast(ctx context.Context, holdID int64, visitorID int64, tokenHa
 		return Response{}, err
 	}
 
-	held, err := votedHoldIDs(ctx, tx, visitorID)
-	if err != nil {
-		return Response{}, err
-	}
-	if !held[holdID] && len(held) >= maxVotesPerVisitor {
-		return Response{}, ErrLoginRequired
+	column := voter.column()
+	if !voter.IsAccount {
+		held, err := votedHoldIDs(ctx, tx, column, voter.ID)
+		if err != nil {
+			return Response{}, err
+		}
+		if !held[holdID] && len(held) >= maxVotesPerVisitor {
+			return Response{}, ErrLoginRequired
+		}
 	}
 
-	if _, err := tx.Exec(ctx, `INSERT INTO vote (hold_id, visitor_id, manufacturer, model, type, size, imported)
+	if _, err := tx.Exec(ctx, `INSERT INTO vote (hold_id, `+column+`, manufacturer, model, type, size, imported)
 		VALUES ($1, $2, $3, $4, $5, $6, false)
-		ON CONFLICT (hold_id, visitor_id) DO UPDATE SET
+		ON CONFLICT (hold_id, `+column+`) DO UPDATE SET
 			manufacturer = EXCLUDED.manufacturer, model = EXCLUDED.model,
 			type = EXCLUDED.type, size = EXCLUDED.size, updated_at = now()`,
-		holdID, visitorID, cleaned.Manufacturer, cleaned.Model, cleaned.Type, cleaned.Size); err != nil {
+		holdID, voter.ID, cleaned.Manufacturer, cleaned.Model, cleaned.Type, cleaned.Size); err != nil {
 		return Response{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return Response{}, err
 	}
-	return s.HoldState(ctx, holdID, visitorID)
+	return s.HoldState(ctx, holdID, voter)
 }
 
-// HoldState returns the results of a hold, the own vote of the visitor and how many votes are
-// left. A visitorID of 0 means no visitor: no own vote and all votes left.
-func (s *Store) HoldState(ctx context.Context, holdID int64, visitorID int64) (Response, error) {
+// HoldState returns the results of a hold, the own vote of the voter and how many votes are
+// left. A zero Voter means nobody: no own vote and all votes left.
+func (s *Store) HoldState(ctx context.Context, holdID int64, voter Voter) (Response, error) {
 	exists, err := catalogue.HasHold(ctx, s.pool, holdID)
 	if err != nil {
 		return Response{}, err
@@ -157,16 +186,25 @@ func (s *Store) HoldState(ctx context.Context, holdID int64, visitorID int64) (R
 	if err != nil {
 		return Response{}, err
 	}
-	resp := Response{Results: results, VotesLeft: maxVotesPerVisitor}
-	if visitorID == 0 {
+	resp := Response{Results: results}
+	if voter.IsAccount {
+		resp.VotesLeft = nil // an account has no limit
+	} else {
+		left := maxVotesPerVisitor
+		resp.VotesLeft = &left
+	}
+	if voter.ID == 0 {
 		return resp, nil
 	}
-	mine, used, err := s.mine(ctx, holdID, visitorID)
+	mine, used, err := s.mine(ctx, holdID, voter)
 	if err != nil {
 		return Response{}, err
 	}
 	resp.Mine = mine
-	resp.VotesLeft = max(0, maxVotesPerVisitor-used)
+	if !voter.IsAccount {
+		left := max(0, maxVotesPerVisitor-used)
+		resp.VotesLeft = &left
+	}
 	return resp, nil
 }
 
@@ -198,11 +236,12 @@ func (s *Store) results(ctx context.Context, holdID int64) (Results, error) {
 	}, nil
 }
 
-// mine returns the own vote of the visitor on the hold and how many holds the visitor voted on.
-func (s *Store) mine(ctx context.Context, holdID int64, visitorID int64) (*Values, int, error) {
+// mine returns the own vote of the voter on the hold and how many holds the voter voted on.
+func (s *Store) mine(ctx context.Context, holdID int64, voter Voter) (*Values, int, error) {
+	column := voter.column()
 	mine := &Values{}
 	err := s.pool.QueryRow(ctx, `SELECT manufacturer, model, type, size FROM vote
-		WHERE hold_id = $1 AND visitor_id = $2`, holdID, visitorID).
+		WHERE hold_id = $1 AND `+column+` = $2`, holdID, voter.ID).
 		Scan(&mine.Manufacturer, &mine.Model, &mine.Type, &mine.Size)
 	if errors.Is(err, pgx.ErrNoRows) {
 		mine = nil
@@ -210,26 +249,26 @@ func (s *Store) mine(ctx context.Context, holdID int64, visitorID int64) (*Value
 		return nil, 0, err
 	}
 	var used int
-	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM vote WHERE visitor_id = $1`, visitorID).Scan(&used); err != nil {
+	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM vote WHERE `+column+` = $1`, voter.ID).Scan(&used); err != nil {
 		return nil, 0, err
 	}
 	return mine, used, nil
 }
 
-// votedHoldIDs returns the holds a visitor voted on.
-func votedHoldIDs(ctx context.Context, q catalogue.Querier, visitorID int64) (map[int64]bool, error) {
-	rows, err := q.Query(ctx, `SELECT hold_id FROM vote WHERE visitor_id = $1`, visitorID)
+// votedHoldIDs returns the holds a voter voted on. The column is voter.column().
+func votedHoldIDs(ctx context.Context, q catalogue.Querier, column string, id int64) (map[int64]bool, error) {
+	rows, err := q.Query(ctx, `SELECT hold_id FROM vote WHERE `+column+` = $1`, id)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	held := map[int64]bool{}
 	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
+		var holdID int64
+		if err := rows.Scan(&holdID); err != nil {
 			return nil, err
 		}
-		held[id] = true
+		held[holdID] = true
 	}
 	return held, rows.Err()
 }

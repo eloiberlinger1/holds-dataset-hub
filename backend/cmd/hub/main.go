@@ -22,6 +22,7 @@ import (
 	"github.com/setrsoft/holds-dataset-hub/backend/internal/config"
 	"github.com/setrsoft/holds-dataset-hub/backend/internal/database"
 	"github.com/setrsoft/holds-dataset-hub/backend/internal/httpapi"
+	"github.com/setrsoft/holds-dataset-hub/backend/internal/login"
 	"github.com/setrsoft/holds-dataset-hub/backend/internal/vote"
 )
 
@@ -81,6 +82,21 @@ func serve(ctx context.Context) error {
 		<-syncDone
 	}()
 
+	// Build the login providers from the settings. A provider is offered only when both its
+	// values are set; config.Load already refused a provider with only one of them. The handlers
+	// are always created, even with an empty provider map.
+	providers := map[string]login.Provider{}
+	if cfg.HuggingFace != nil {
+		p := login.HuggingFace(cfg.HuggingFace.ClientID, cfg.HuggingFace.ClientSecret)
+		providers[p.Name] = p
+	}
+	if cfg.Google != nil {
+		p := login.Google(cfg.Google.ClientID, cfg.Google.ClientSecret)
+		providers[p.Name] = p
+	}
+	loginStore := login.NewStore(pool)
+	loginHandlers := login.NewHandlers(loginStore, providers, cfg.PublicURL, slog.Default())
+
 	listener, err := new(net.ListenConfig).Listen(ctx, "tcp", cfg.ListenAddr)
 	if err != nil {
 		return err
@@ -89,10 +105,11 @@ func serve(ctx context.Context) error {
 		Handler: httpapi.New(pool, func(ctx context.Context) ([]json.RawMessage, []string, []string, error) {
 			return catalogue.Read(ctx, pool)
 		}, httpapi.Votes{
-			Store:     vote.NewStore(pool),
-			Limiter:   vote.NewAddressLimiter(time.Now),
-			PublicURL: cfg.PublicURL,
-		}, slog.Default()),
+			Store:      vote.NewStore(pool),
+			LoginStore: loginStore,
+			Limiter:    vote.NewAddressLimiter(time.Now),
+			PublicURL:  cfg.PublicURL,
+		}, httpapi.Login{Handlers: loginHandlers}, slog.Default()),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,

@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
+	"github.com/setrsoft/holds-dataset-hub/backend/internal/login"
 	"github.com/setrsoft/holds-dataset-hub/backend/internal/vote"
 )
 
@@ -23,6 +24,10 @@ const (
 	cataloguePath = "/api/catalogue"
 	votesPath     = "/api/holds/{id}/votes"
 	votePath      = "/api/holds/{id}/vote"
+	mePath        = "/api/me"
+	logoutPath    = "/api/logout"
+	loginPath     = "/api/login/{provider}"
+	callbackPath  = "/api/login/{provider}/callback"
 	maxBodyBytes  = 1 << 20
 )
 
@@ -37,15 +42,21 @@ type CatalogueReader func(ctx context.Context) (holds []json.RawMessage, manufac
 
 // Votes configures the voting endpoints.
 type Votes struct {
-	Store   *vote.Store
-	Limiter *vote.AddressLimiter
+	Store      *vote.Store
+	LoginStore *login.Store
+	Limiter    *vote.AddressLimiter
 	// PublicURL is the address of the website. It is the one origin allowed to write from
 	// another origin, and https makes the visitor cookie Secure.
 	PublicURL string
 }
 
+// Login configures the login endpoints.
+type Login struct {
+	Handlers *login.Handlers
+}
+
 // New returns the handler for all API requests.
-func New(db Database, readCatalogue CatalogueReader, votes Votes, log *slog.Logger) http.Handler {
+func New(db Database, readCatalogue CatalogueReader, votes Votes, loginCfg Login, log *slog.Logger) http.Handler {
 	// Writing requests from another origin are refused, unless it is the website itself. This
 	// matters in development, where the website is on another port than the API.
 	protection := http.NewCrossOriginProtection()
@@ -70,6 +81,13 @@ func New(db Database, readCatalogue CatalogueReader, votes Votes, log *slog.Logg
 	r.Get(cataloguePath, catalogue(readCatalogue, log))
 	r.Get(votesPath, getVotes(votes, log))
 	r.Put(votePath, putVote(votes, log))
+	// The login endpoints are always registered. When no provider is configured, Start and
+	// Callback answer 404 and Me returns an empty logins list.
+	h := loginCfg.Handlers
+	r.Get(mePath, h.Me)
+	r.Post(logoutPath, h.Logout)
+	r.Get(loginPath, h.Start)
+	r.Get(callbackPath, h.Callback)
 	return r
 }
 
@@ -117,13 +135,13 @@ func getVotes(votes Votes, log *slog.Logger) http.HandlerFunc {
 			writeError(w, http.StatusNotFound, "not_found")
 			return
 		}
-		visitorID, err := requestVisitor(ctx, votes.Store, r)
+		voter, err := requestVoter(ctx, votes, r)
 		if err != nil {
-			log.ErrorContext(ctx, "cannot find the visitor", "error", err)
+			log.ErrorContext(ctx, "cannot find the voter", "error", err)
 			writeError(w, http.StatusInternalServerError, "internal_error")
 			return
 		}
-		resp, err := votes.Store.HoldState(ctx, holdID, visitorID)
+		resp, err := votes.Store.HoldState(ctx, holdID, voter)
 		if err != nil {
 			writeVoteError(ctx, w, err, log)
 			return
@@ -146,17 +164,17 @@ func putVote(votes Votes, log *slog.Logger) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "invalid_vote")
 			return
 		}
-		visitorID, err := requestVisitor(ctx, votes.Store, r)
+		voter, err := requestVoter(ctx, votes, r)
 		if err != nil {
-			log.ErrorContext(ctx, "cannot find the visitor", "error", err)
+			log.ErrorContext(ctx, "cannot find the voter", "error", err)
 			writeError(w, http.StatusInternalServerError, "internal_error")
 			return
 		}
 		var token string
 		var tokenHash []byte
-		if visitorID == 0 {
+		if voter.ID == 0 {
 			// A new visitor. One address creates at most 20 visitors a day; the limit is kept
-			// in memory only.
+			// in memory only. An account has no limit.
 			if err := votes.Limiter.Allow(vote.AddressKey(vote.ClientAddress(r))); err != nil {
 				writeVoteError(ctx, w, err, log)
 				return
@@ -169,7 +187,7 @@ func putVote(votes Votes, log *slog.Logger) http.HandlerFunc {
 			}
 			tokenHash = vote.HashToken(token)
 		}
-		resp, err := votes.Store.Cast(ctx, holdID, visitorID, tokenHash, values)
+		resp, err := votes.Store.Cast(ctx, holdID, voter, tokenHash, values)
 		if err != nil {
 			writeVoteError(ctx, w, err, log)
 			return
@@ -182,21 +200,33 @@ func putVote(votes Votes, log *slog.Logger) http.HandlerFunc {
 	}
 }
 
-// requestVisitor returns the id of the visitor of the request cookie, or 0 when the cookie is
-// missing, malformed, or unknown. An unknown cookie is treated as no cookie.
-func requestVisitor(ctx context.Context, store *vote.Store, r *http.Request) (int64, error) {
+// requestVoter returns who casts the vote: the account of the session cookie when there is a
+// valid one, otherwise the visitor of the visitor cookie. A missing, malformed or unknown cookie
+// is treated as no cookie.
+func requestVoter(ctx context.Context, votes Votes, r *http.Request) (vote.Voter, error) {
+	if votes.LoginStore != nil {
+		if hash, ok := login.ReadSessionToken(r); ok {
+			accountID, _, found, err := votes.LoginStore.AccountBySession(ctx, hash)
+			if err != nil {
+				return vote.Voter{}, err
+			}
+			if found {
+				return vote.Voter{ID: accountID, IsAccount: true}, nil
+			}
+		}
+	}
 	hash, ok := vote.ReadToken(r)
 	if !ok {
-		return 0, nil
+		return vote.Voter{}, nil
 	}
-	id, found, err := store.VisitorByHash(ctx, hash)
+	id, found, err := votes.Store.VisitorByHash(ctx, hash)
 	if err != nil {
-		return 0, err
+		return vote.Voter{}, err
 	}
 	if !found {
-		return 0, nil
+		return vote.Voter{}, nil
 	}
-	return id, nil
+	return vote.Voter{ID: id}, nil
 }
 
 // pathHoldID reads the hold id of the path. A malformed id is not found.

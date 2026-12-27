@@ -25,6 +25,9 @@ func TestLoad(t *testing.T) {
 	if cfg.PublicURL != "https://dataset.setrsoft.com" {
 		t.Errorf("PublicURL = %q", cfg.PublicURL)
 	}
+	if cfg.HuggingFace != nil || cfg.Google != nil {
+		t.Error("no OAuth credentials set: providers should be nil")
+	}
 
 	complete["LISTEN_ADDR"] = "127.0.0.1:9000"
 	cfg, err = Load(env(complete))
@@ -33,6 +36,86 @@ func TestLoad(t *testing.T) {
 	}
 	if cfg.ListenAddr != "127.0.0.1:9000" {
 		t.Errorf("ListenAddr = %q, want 127.0.0.1:9000", cfg.ListenAddr)
+	}
+}
+
+func TestLoadOAuthCredentials(t *testing.T) {
+	base := map[string]string{
+		"PGHOST": "db", "PGUSER": "hub", "PGPASSWORD": "secret", "PGDATABASE": "hub",
+		"PUBLIC_URL": "https://dataset.setrsoft.com",
+	}
+
+	// Both providers set.
+	withBoth := map[string]string{}
+	for k, v := range base {
+		withBoth[k] = v
+	}
+	withBoth["HF_OAUTH_CLIENT_ID"] = "hf-id"
+	withBoth["HF_OAUTH_CLIENT_SECRET"] = "hf-secret"
+	withBoth["GOOGLE_OAUTH_CLIENT_ID"] = "google-id"
+	withBoth["GOOGLE_OAUTH_CLIENT_SECRET"] = "google-secret"
+	cfg, err := Load(env(withBoth))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.HuggingFace == nil || cfg.HuggingFace.ClientID != "hf-id" || cfg.HuggingFace.ClientSecret != "hf-secret" {
+		t.Errorf("HuggingFace = %+v", cfg.HuggingFace)
+	}
+	if cfg.Google == nil || cfg.Google.ClientID != "google-id" || cfg.Google.ClientSecret != "google-secret" {
+		t.Errorf("Google = %+v", cfg.Google)
+	}
+
+	// Only Hugging Face set.
+	withHF := map[string]string{}
+	for k, v := range base {
+		withHF[k] = v
+	}
+	withHF["HF_OAUTH_CLIENT_ID"] = "hf-id"
+	withHF["HF_OAUTH_CLIENT_SECRET"] = "hf-secret"
+	cfg, err = Load(env(withHF))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.HuggingFace == nil {
+		t.Error("HuggingFace should be set")
+	}
+	if cfg.Google != nil {
+		t.Error("Google should be nil")
+	}
+}
+
+func TestLoadOAuthPartialIsError(t *testing.T) {
+	base := map[string]string{
+		"PGHOST": "db", "PGUSER": "hub", "PGPASSWORD": "secret", "PGDATABASE": "hub",
+		"PUBLIC_URL": "https://dataset.setrsoft.com",
+	}
+
+	for _, tt := range []struct {
+		name  string
+		set   map[string]string
+		error string
+	}{
+		{"HF id only", map[string]string{"HF_OAUTH_CLIENT_ID": "id"}, "HF_OAUTH_CLIENT_ID and HF_OAUTH_CLIENT_SECRET"},
+		{"HF secret only", map[string]string{"HF_OAUTH_CLIENT_SECRET": "secret"}, "HF_OAUTH_CLIENT_ID and HF_OAUTH_CLIENT_SECRET"},
+		{"Google id only", map[string]string{"GOOGLE_OAUTH_CLIENT_ID": "id"}, "GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET"},
+		{"Google secret only", map[string]string{"GOOGLE_OAUTH_CLIENT_SECRET": "secret"}, "GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			values := map[string]string{}
+			for k, v := range base {
+				values[k] = v
+			}
+			for k, v := range tt.set {
+				values[k] = v
+			}
+			_, err := Load(env(values))
+			if err == nil {
+				t.Fatal("no error for partial OAuth credentials")
+			}
+			if !strings.Contains(err.Error(), tt.error) {
+				t.Errorf("error %q does not contain %q", err, tt.error)
+			}
+		})
 	}
 }
 

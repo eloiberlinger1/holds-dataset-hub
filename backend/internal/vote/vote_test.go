@@ -51,10 +51,21 @@ func newVisitor(t *testing.T, pool *pgxpool.Pool) int64 {
 	return id
 }
 
+// newAccount creates an account and returns its id.
+func newAccount(t *testing.T, pool *pgxpool.Pool) int64 {
+	t.Helper()
+	var id int64
+	if err := pool.QueryRow(t.Context(), `INSERT INTO account (name) VALUES ('test') RETURNING id`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
 func TestCastValidation(t *testing.T) {
 	store, pool := newStore(t)
 	ctx := t.Context()
 	visitorID := newVisitor(t, pool)
+	voter := Voter{ID: visitorID}
 
 	long := strings.Repeat("a", 101)
 	tests := []struct {
@@ -76,7 +87,7 @@ func TestCastValidation(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := store.Cast(ctx, 1, visitorID, nil, tt.values)
+			_, err := store.Cast(ctx, 1, voter, nil, tt.values)
 			if tt.want != nil {
 				if !errors.Is(err, tt.want) {
 					t.Errorf("got %v, want %v", err, tt.want)
@@ -104,12 +115,13 @@ func TestCastOneVotePerHold(t *testing.T) {
 	store, pool := newStore(t)
 	ctx := t.Context()
 	visitorID := newVisitor(t, pool)
+	voter := Voter{ID: visitorID}
 
-	if _, err := store.Cast(ctx, 1, visitorID, nil, Values{Manufacturer: str("Aix")}); err != nil {
+	if _, err := store.Cast(ctx, 1, voter, nil, Values{Manufacturer: str("Aix")}); err != nil {
 		t.Fatal(err)
 	}
 	// Casting again changes the vote instead of adding a second one.
-	if _, err := store.Cast(ctx, 1, visitorID, nil, Values{Manufacturer: str("Flathold"), Size: str("M")}); err != nil {
+	if _, err := store.Cast(ctx, 1, voter, nil, Values{Manufacturer: str("Flathold"), Size: str("M")}); err != nil {
 		t.Fatal(err)
 	}
 	var count int
@@ -132,18 +144,33 @@ func TestCastLimitOfFive(t *testing.T) {
 	store, pool := newStore(t)
 	ctx := t.Context()
 	visitorID := newVisitor(t, pool)
+	voter := Voter{ID: visitorID}
 
 	for id := int64(1); id <= 5; id++ {
-		if _, err := store.Cast(ctx, id, visitorID, nil, Values{Manufacturer: str("Aix")}); err != nil {
+		if _, err := store.Cast(ctx, id, voter, nil, Values{Manufacturer: str("Aix")}); err != nil {
 			t.Fatalf("hold %d: %v", id, err)
 		}
 	}
-	if _, err := store.Cast(ctx, 6, visitorID, nil, Values{Manufacturer: str("Aix")}); !errors.Is(err, ErrLoginRequired) {
+	if _, err := store.Cast(ctx, 6, voter, nil, Values{Manufacturer: str("Aix")}); !errors.Is(err, ErrLoginRequired) {
 		t.Errorf("6th hold: got %v, want ErrLoginRequired", err)
 	}
 	// Changing one of the 5 stays possible.
-	if _, err := store.Cast(ctx, 1, visitorID, nil, Values{Manufacturer: str("Flathold")}); err != nil {
+	if _, err := store.Cast(ctx, 1, voter, nil, Values{Manufacturer: str("Flathold")}); err != nil {
 		t.Errorf("changing a vote: %v", err)
+	}
+}
+
+// An account has no limit on votes.
+func TestCastAccountNoLimit(t *testing.T) {
+	store, pool := newStore(t)
+	ctx := t.Context()
+	accountID := newAccount(t, pool)
+	voter := Voter{ID: accountID, IsAccount: true}
+
+	for id := int64(1); id <= 7; id++ {
+		if _, err := store.Cast(ctx, id, voter, nil, Values{Manufacturer: str("Aix")}); err != nil {
+			t.Fatalf("hold %d: %v", id, err)
+		}
 	}
 }
 
@@ -152,12 +179,13 @@ func TestCastLimitOfFive(t *testing.T) {
 func TestCastLimitAtTheSameTime(t *testing.T) {
 	store, pool := newStore(t)
 	visitorID := newVisitor(t, pool)
+	voter := Voter{ID: visitorID}
 
 	var wg sync.WaitGroup
 	errs := make(chan error, 7)
 	for id := int64(1); id <= 7; id++ {
 		wg.Go(func() {
-			_, err := store.Cast(context.Background(), id, visitorID, nil, Values{Manufacturer: str("Aix")})
+			_, err := store.Cast(context.Background(), id, voter, nil, Values{Manufacturer: str("Aix")})
 			errs <- err
 		})
 	}
@@ -179,10 +207,27 @@ func TestCastLimitAtTheSameTime(t *testing.T) {
 	}
 }
 
+// A visitor that was removed (by a login) gets ErrLoginRequired, not a 500.
+func TestCastRemovedVisitor(t *testing.T) {
+	store, pool := newStore(t)
+	ctx := t.Context()
+	visitorID := newVisitor(t, pool)
+	voter := Voter{ID: visitorID}
+
+	// Remove the visitor, as a login would.
+	if _, err := pool.Exec(ctx, `DELETE FROM visitor WHERE id = $1`, visitorID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Cast(ctx, 1, voter, nil, Values{Manufacturer: str("Aix")}); !errors.Is(err, ErrLoginRequired) {
+		t.Errorf("cast with removed visitor: got %v, want ErrLoginRequired", err)
+	}
+}
+
 func TestResults(t *testing.T) {
 	store, pool := newStore(t)
 	ctx := t.Context()
 	visitorID := newVisitor(t, pool)
+	voter := Voter{ID: visitorID}
 
 	// Imported votes of the old website.
 	if _, err := pool.Exec(ctx, `INSERT INTO vote (hold_id, manufacturer, model, type, size, imported) VALUES
@@ -195,11 +240,11 @@ func TestResults(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A vote of the visitor with different spellings.
-	if _, err := store.Cast(ctx, 1, visitorID, nil, Values{Manufacturer: str("flathold"), Model: str("GRIP")}); err != nil {
+	if _, err := store.Cast(ctx, 1, voter, nil, Values{Manufacturer: str("flathold"), Model: str("GRIP")}); err != nil {
 		t.Fatal(err)
 	}
 
-	resp, err := store.HoldState(ctx, 1, visitorID)
+	resp, err := store.HoldState(ctx, 1, voter)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,26 +262,26 @@ func TestResults(t *testing.T) {
 	if resp.Mine == nil || resp.Mine.Manufacturer == nil || *resp.Mine.Manufacturer != "Flathold" {
 		t.Errorf("mine = %+v, want manufacturer Flathold (known spelling)", resp.Mine)
 	}
-	if resp.VotesLeft != 4 {
-		t.Errorf("votes left = %d, want 4", resp.VotesLeft)
+	if resp.VotesLeft == nil || *resp.VotesLeft != 4 {
+		t.Errorf("votes left = %v, want 4", resp.VotesLeft)
 	}
 }
 
-func TestHoldStateWithoutVisitor(t *testing.T) {
+func TestHoldStateWithoutVoter(t *testing.T) {
 	store, pool := newStore(t)
 	ctx := t.Context()
 	if _, err := pool.Exec(ctx, `INSERT INTO vote (hold_id, manufacturer, imported) VALUES (1, 'Aix', true)`); err != nil {
 		t.Fatal(err)
 	}
-	resp, err := store.HoldState(ctx, 1, 0)
+	resp, err := store.HoldState(ctx, 1, Voter{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if resp.Mine != nil {
-		t.Errorf("mine = %+v, want nil without a visitor", resp.Mine)
+		t.Errorf("mine = %+v, want nil without a voter", resp.Mine)
 	}
-	if resp.VotesLeft != 5 {
-		t.Errorf("votes left = %d, want 5", resp.VotesLeft)
+	if resp.VotesLeft == nil || *resp.VotesLeft != 5 {
+		t.Errorf("votes left = %v, want 5", resp.VotesLeft)
 	}
 	if len(resp.Results.Manufacturer) != 1 || resp.Results.Manufacturer[0].Value != "Aix" {
 		t.Errorf("results = %+v", resp.Results.Manufacturer)
@@ -247,17 +292,33 @@ func TestHoldStateWithoutVisitor(t *testing.T) {
 	}
 }
 
+func TestHoldStateAccountNoLimit(t *testing.T) {
+	store, pool := newStore(t)
+	ctx := t.Context()
+	accountID := newAccount(t, pool)
+	voter := Voter{ID: accountID, IsAccount: true}
+
+	resp, err := store.HoldState(ctx, 1, voter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.VotesLeft != nil {
+		t.Errorf("votes left = %v, want nil for an account", resp.VotesLeft)
+	}
+}
+
 func TestHoldStateNotFound(t *testing.T) {
 	store, pool := newStore(t)
 	ctx := t.Context()
-	if _, err := store.HoldState(ctx, 99, 0); !errors.Is(err, ErrNotFound) {
+	if _, err := store.HoldState(ctx, 99, Voter{}); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unknown hold: got %v, want ErrNotFound", err)
 	}
 	// A hold of an older sync cannot be voted on either.
 	if _, err := pool.Exec(ctx, `INSERT INTO hold (id, metadata, synced_at) VALUES (8, '{}', now() - interval '1 hour')`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.Cast(ctx, 8, newVisitor(t, pool), nil, Values{Manufacturer: str("Aix")}); !errors.Is(err, ErrNotFound) {
+	visitorID := newVisitor(t, pool)
+	if _, err := store.Cast(ctx, 8, Voter{ID: visitorID}, nil, Values{Manufacturer: str("Aix")}); !errors.Is(err, ErrNotFound) {
 		t.Errorf("hold of an older sync: got %v, want ErrNotFound", err)
 	}
 }

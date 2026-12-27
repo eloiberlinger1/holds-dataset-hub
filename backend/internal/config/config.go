@@ -16,6 +16,16 @@ type Config struct {
 	// visitor cookie is Secure on https, and it is the one origin allowed to write from another
 	// origin.
 	PublicURL string
+	// HuggingFace and Google are the OAuth credentials of the login providers. A provider is
+	// offered only when both its values are set.
+	HuggingFace *OAuthCredentials
+	Google      *OAuthCredentials
+}
+
+// OAuthCredentials are the client ID and secret of one OAuth provider.
+type OAuthCredentials struct {
+	ClientID     string
+	ClientSecret string
 }
 
 // required settings have no safe default. Without this check, pgx would quietly try a local
@@ -37,7 +47,33 @@ func Load(getenv func(string) string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	return Config{ListenAddr: ListenAddr(getenv), PublicURL: publicURL}, nil
+	huggingFace, err := oauthCredentials(getenv, "HF_OAUTH_CLIENT_ID", "HF_OAUTH_CLIENT_SECRET")
+	if err != nil {
+		return Config{}, err
+	}
+	google, err := oauthCredentials(getenv, "GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET")
+	if err != nil {
+		return Config{}, err
+	}
+	return Config{
+		ListenAddr:  ListenAddr(getenv),
+		PublicURL:   publicURL,
+		HuggingFace: huggingFace,
+		Google:      google,
+	}, nil
+}
+
+// oauthCredentials reads the client ID and secret of one provider. Both must be set or neither:
+// a provider with only one of them is a configuration error.
+func oauthCredentials(getenv func(string) string, idName, secretName string) (*OAuthCredentials, error) {
+	id, secret := strings.TrimSpace(getenv(idName)), strings.TrimSpace(getenv(secretName))
+	if id == "" && secret == "" {
+		return nil, nil
+	}
+	if id == "" || secret == "" {
+		return nil, fmt.Errorf("%s and %s must be set together", idName, secretName)
+	}
+	return &OAuthCredentials{ClientID: id, ClientSecret: secret}, nil
 }
 
 // parsePublicURL validates the address of the website: http or https, without a path.

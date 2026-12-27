@@ -16,11 +16,12 @@ import (
 
 	"github.com/setrsoft/holds-dataset-hub/backend/internal/database"
 	"github.com/setrsoft/holds-dataset-hub/backend/internal/database/dbtest"
+	"github.com/setrsoft/holds-dataset-hub/backend/internal/login"
 	"github.com/setrsoft/holds-dataset-hub/backend/internal/vote"
 )
 
 // newVoteAPI returns an API on a real database: holds 1-6, one known manufacturer and one hold
-// type.
+// type. The login handlers are always registered, with an empty provider map.
 func newVoteAPI(t *testing.T) (http.Handler, *pgxpool.Pool) {
 	t.Helper()
 	pool := dbtest.New(t)
@@ -38,11 +39,14 @@ func newVoteAPI(t *testing.T) (http.Handler, *pgxpool.Pool) {
 	if _, err := pool.Exec(ctx, `INSERT INTO hold_type (name) VALUES ('jug')`); err != nil {
 		t.Fatal(err)
 	}
+	loginStore := login.NewStore(pool)
+	loginHandlers := login.NewHandlers(loginStore, map[string]login.Provider{}, "http://localhost:5176", slog.New(slog.DiscardHandler))
 	h := New(fakeDB{}, fakeCatalogue(nil, nil, nil, nil), Votes{
-		Store:     vote.NewStore(pool),
-		Limiter:   vote.NewAddressLimiter(time.Now),
-		PublicURL: "http://localhost:5176",
-	}, slog.New(slog.DiscardHandler))
+		Store:      vote.NewStore(pool),
+		LoginStore: loginStore,
+		Limiter:    vote.NewAddressLimiter(time.Now),
+		PublicURL:  "http://localhost:5176",
+	}, Login{Handlers: loginHandlers}, slog.New(slog.DiscardHandler))
 	return h, pool
 }
 
@@ -117,7 +121,7 @@ func TestVoteAPIRoundTrip(t *testing.T) {
 			Manufacturer []vote.Count `json:"manufacturer"`
 		} `json:"results"`
 		Mine      *vote.Values `json:"mine"`
-		VotesLeft int          `json:"votes_left"`
+		VotesLeft *int         `json:"votes_left"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatal(err)
@@ -125,8 +129,8 @@ func TestVoteAPIRoundTrip(t *testing.T) {
 	if resp.Mine == nil || resp.Mine.Manufacturer == nil || *resp.Mine.Manufacturer != "Flathold" {
 		t.Errorf("mine = %+v, want the known spelling Flathold", resp.Mine)
 	}
-	if resp.VotesLeft != 4 {
-		t.Errorf("votes left = %d, want 4", resp.VotesLeft)
+	if resp.VotesLeft == nil || *resp.VotesLeft != 4 {
+		t.Errorf("votes left = %v, want 4", resp.VotesLeft)
 	}
 	if len(resp.Results.Manufacturer) != 1 || resp.Results.Manufacturer[0].Value != "Flathold" || resp.Results.Manufacturer[0].Votes != 1 {
 		t.Errorf("results = %+v", resp.Results.Manufacturer)
@@ -236,7 +240,7 @@ func TestVoteAPICrossOrigin(t *testing.T) {
 		"Origin": "https://evil.example",
 	})
 	if rec.Code != 403 || bodyOf(rec) != `{"error":"cross_origin"}` {
-		t.Errorf("foreign origin: got %d %s", rec.Code, bodyOf(rec))
+		t.Errorf("foreign origin: got %d %s, want 403 cross_origin", rec.Code, bodyOf(rec))
 	}
 	// The website itself may write (in development it is on another port than the API).
 	rec = doRequest(t, h, "PUT", "/api/holds/1/vote", `{"manufacturer":"Aix"}`, map[string]string{
@@ -265,11 +269,14 @@ func TestVoteAPILogHasNoPersonalData(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
+	loginStore := login.NewStore(pool)
+	loginHandlers := login.NewHandlers(loginStore, map[string]login.Provider{}, "http://localhost:5176", slog.New(slog.DiscardHandler))
 	h := New(fakeDB{}, fakeCatalogue(nil, nil, nil, nil), Votes{
-		Store:     vote.NewStore(pool),
-		Limiter:   vote.NewAddressLimiter(time.Now),
-		PublicURL: "http://localhost:5176",
-	}, slog.New(slog.NewTextHandler(&out, nil)))
+		Store:      vote.NewStore(pool),
+		LoginStore: loginStore,
+		Limiter:    vote.NewAddressLimiter(time.Now),
+		PublicURL:  "http://localhost:5176",
+	}, Login{Handlers: loginHandlers}, slog.New(slog.NewTextHandler(&out, nil)))
 
 	token, err := vote.NewToken()
 	if err != nil {
@@ -288,5 +295,38 @@ func TestVoteAPILogHasNoPersonalData(t *testing.T) {
 	}
 	if strings.Contains(line, "203.0.113.7") || strings.Contains(line, token) {
 		t.Errorf("log holds the visitor's address or cookie: %q", line)
+	}
+}
+
+func TestLoginEndpointsAlwaysRegistered(t *testing.T) {
+	h, _ := newVoteAPI(t)
+	// /api/me and /api/logout exist even with no provider configured.
+	rec := doRequest(t, h, "GET", "/api/me", "", nil)
+	if rec.Code != 200 {
+		t.Errorf("GET /api/me: got %d, want 200", rec.Code)
+	}
+	var me struct {
+		Account *struct {
+			Name string `json:"name"`
+		} `json:"account"`
+		Logins []string `json:"logins"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &me); err != nil {
+		t.Fatal(err)
+	}
+	if me.Account != nil {
+		t.Errorf("account = %+v, want null", me.Account)
+	}
+	if len(me.Logins) != 0 {
+		t.Errorf("logins = %v, want []", me.Logins)
+	}
+	rec = doRequest(t, h, "POST", "/api/logout", "", nil)
+	if rec.Code != 204 {
+		t.Errorf("POST /api/logout: got %d, want 204", rec.Code)
+	}
+	// /api/login/{provider} returns 404 when the provider is not configured.
+	rec = doRequest(t, h, "GET", "/api/login/huggingface", "", nil)
+	if rec.Code != 404 {
+		t.Errorf("GET /api/login/huggingface: got %d, want 404", rec.Code)
 	}
 }

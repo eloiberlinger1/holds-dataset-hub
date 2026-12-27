@@ -30,6 +30,10 @@ services:
       PGPASSWORD: ${POSTGRES_PASSWORD:?}
       PGDATABASE: hub
       PUBLIC_URL: ${PUBLIC_URL:-https://dataset.setrsoft.com}
+      HF_OAUTH_CLIENT_ID: ${HF_OAUTH_CLIENT_ID:-}
+      HF_OAUTH_CLIENT_SECRET: ${HF_OAUTH_CLIENT_SECRET:-}
+      GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
+      GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET:-}
     stop_grace_period: 30s # running requests get 20 seconds to finish
     depends_on:
       hub-db:
