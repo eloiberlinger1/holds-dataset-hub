@@ -27,6 +27,7 @@ func set(object []byte, key string, value any) ([]byte, error) {
 		return nil, errors.New("not a JSON object")
 	}
 	end := int(dec.InputOffset())
+	oldStart, oldEnd := 0, 0
 	isEmpty := !dec.More()
 	for dec.More() {
 		name, err := dec.Token()
@@ -38,9 +39,12 @@ func set(object []byte, key string, value any) ([]byte, error) {
 			return nil, err
 		}
 		end = int(dec.InputOffset())
-		if name == key {
-			return slices.Concat(object[:end-len(old)], text, object[end:]), nil
+		if name == key { // not the end: when a key is there twice, the last one counts
+			oldStart, oldEnd = end-len(old), end
 		}
+	}
+	if oldEnd > 0 {
+		return slices.Concat(object[:oldStart], text, object[oldEnd:]), nil
 	}
 	added := slices.Concat([]byte(`"`+key+`":`), text)
 	if !isEmpty {

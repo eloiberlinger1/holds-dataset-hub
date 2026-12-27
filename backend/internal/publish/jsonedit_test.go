@@ -15,6 +15,7 @@ func TestSet(t *testing.T) {
 		{"indented", "{\n  \"x\": [],\n  \"a\": 12 ,\n  \"b\" : 3\n}\n", 5, "{\n  \"x\": [],\n  \"a\": 5 ,\n  \"b\" : 3\n}\n"},
 		{"indented, last key", "{\n  \"x\": 1,\n  \"a\": 12\n}\n", 5, "{\n  \"x\": 1,\n  \"a\": 5\n}\n"},
 		{"special characters", `{"a":""}`, `A&B <b> "c" é`, `{"a":"A&B <b> \"c\" é"}`},
+		{"key twice", `{"a":1,"a":2}`, 5, `{"a":1,"a":5}`},
 		{"missing key", "{\"x\":1}\n", "y", "{\"x\":1,\"a\":\"y\"}\n"},
 		{"empty object", `{}`, "y", `{"a":"y"}`},
 		{"not an object", `[1]`, "y", ""},

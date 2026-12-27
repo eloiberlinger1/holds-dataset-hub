@@ -268,28 +268,31 @@ func TestPublishNothingToPublish(t *testing.T) {
 	}
 }
 
-func TestPublishUnknownHold(t *testing.T) {
-	// Hold 99 has an identification but is not in train.jsonl: it is skipped with a warning.
-	pool := setupDatabase(t, []int64{99}, `INSERT INTO identification (hold_id, manufacturer)
-		VALUES (99, 'ArtLine')`)
-	ctx := t.Context()
-
+// Hold 99 is not in train.jsonl and hold 1 has no metadata.json. Both are skipped, hold 2 is published.
+func TestPublishSkipsIncompleteHolds(t *testing.T) {
+	pool := setupDatabase(t, []int64{1, 2, 99}, `INSERT INTO identification (hold_id, manufacturer)
+		VALUES (1, 'ArtLine'), (2, 'ArtLine'), (99, 'ArtLine')`)
 	fake := newFakeDataset(t)
-	fake.files["train.jsonl"] = `{"id":1,"manufacturer":"unknown"}` + "\n"
+	line1 := `{"id":1,"manufacturer":"unknown"}` + "\n"
+	fake.files["train.jsonl"] = line1 + `{"id":2,"manufacturer":"unknown"}` + "\n"
+	fake.files["0000000002/metadata.json"] = `{"manufacturer":"unknown"}`
 
 	var logBuf bytes.Buffer
-	n, err := Publish(ctx, pool, fake.client("test-token"), testLog(&logBuf))
+	n, err := Publish(t.Context(), pool, fake.client("test-token"), testLog(&logBuf))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n != 0 {
-		t.Errorf("changed %d holds, want 0", n)
+	if n != 1 || len(fake.commits) != 1 {
+		t.Fatalf("changed %d holds in %d commits, want 1 in 1", n, len(fake.commits))
 	}
-	if len(fake.commits) != 0 {
-		t.Error("a commit was sent, want no POST")
+	_, files := commitFiles(t, fake.commits[0])
+	if len(files) != 2 || !strings.HasPrefix(files["train.jsonl"], line1) {
+		t.Errorf("files = %q, want hold 1 unchanged", files)
 	}
-	if !strings.Contains(logBuf.String(), "not in train.jsonl") || !strings.Contains(logBuf.String(), "hold_id=99") {
-		t.Errorf("logs = %q, want a warning about hold 99", logBuf.String())
+	for _, want := range []string{"not in train.jsonl, skipped\" hold_id=99", "no metadata.json, skipped\" hold_id=1"} {
+		if !strings.Contains(logBuf.String(), want) {
+			t.Errorf("logs = %q, want %q", logBuf.String(), want)
+		}
 	}
 }
 

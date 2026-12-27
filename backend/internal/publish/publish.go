@@ -47,6 +47,8 @@ func NewClient(token string) *Client {
 	}
 }
 
+var errNotFound = errors.New("not found")
+
 const maxResponseBytes = 32 << 20 // train.jsonl grows with every hold
 
 // get reads one URL. Error messages name the URL and the status, never a response body: a broken
@@ -61,6 +63,9 @@ func (c *Client) get(ctx context.Context, url string) ([]byte, error) {
 		return nil, err
 	}
 	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode == http.StatusNotFound {
+		return nil, fmt.Errorf("GET %s: %w", url, errNotFound)
+	}
 	if res.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("GET %s: %s", url, res.Status)
 	}
@@ -192,13 +197,12 @@ func Build(ctx context.Context, pool *pgxpool.Pool, client *Client, log *slog.Lo
 		if old == values {
 			continue
 		}
-		for i, v := range values {
-			if v != old[i] {
-				change.Diffs = append(change.Diffs, fmt.Sprintf("%010d %s: %s -> %s", confirmed.ID, v.field, old[i].text, v.text))
-			}
-		}
 		path := fmt.Sprintf("%010d/metadata.json", confirmed.ID)
 		metadata, err := client.file(ctx, sha, path)
+		if errors.Is(err, errNotFound) { // one incomplete hold must not stop all others
+			log.WarnContext(ctx, "identified hold has no metadata.json, skipped", "hold_id", confirmed.ID)
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -207,6 +211,11 @@ func Build(ctx context.Context, pool *pgxpool.Pool, client *Client, log *slog.Lo
 		}
 		if lines[line], err = update(lines[line], values, now); err != nil {
 			return nil, fmt.Errorf("edit line %d of train.jsonl: %w", line+1, err)
+		}
+		for i, v := range values {
+			if v != old[i] {
+				change.Diffs = append(change.Diffs, fmt.Sprintf("%010d %s: %s -> %s", confirmed.ID, v.field, old[i].text, v.text))
+			}
 		}
 		change.Holds = append(change.Holds, confirmed.ID)
 		change.Files = append(change.Files, File{Path: path, Content: metadata})
