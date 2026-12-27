@@ -8,7 +8,8 @@ marks what exists already.
 | Hugging Face dataset | Postgres |
 | --- | --- |
 | 3D files, textures and photos of published holds | Votes, voters and accounts |
-| `metadata.json` of each hold, `train.jsonl` | Known brands and models |
+| `metadata.json` of each hold, `train.jsonl` | Known brands and models, hold types |
+| `votes.json` of each hold, until the old website is gone | A copy of these votes, without who made them |
 | | Proposed and confirmed identifications |
 | | Submissions of new holds, their progress and the next free hold ID |
 
@@ -68,7 +69,7 @@ browser ── hub-web (nginx: website, /api/ ──► hub-backend (Go) ──�
 ## Progress
 
 - [x] Foundation: backend, database, containers, automated checks
-- [ ] Catalogue: import the holds and existing votes, and serve them to the website
+- [x] Catalogue: import the holds and existing votes, and serve the holds to the website
 - [ ] Login and voting
 - [ ] Identification: maintainer page and the routine that updates Hugging Face
 - [ ] Adding holds: upload, review and contributor dashboard

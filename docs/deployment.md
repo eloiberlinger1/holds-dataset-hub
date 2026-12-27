@@ -22,6 +22,12 @@ database.
 3. Give the domain to `hub-web`, port 80. `hub-backend` and `hub-db` must not have one.
 4. Turn on daily backups before the database holds real votes, and try to restore one. The database is the only place
    where votes are kept.
+5. After the first start, copy the votes of the old website into the database. Do it once more just before the domain
+   moves, for votes made in the meantime. The container has no shell, so run this on the server itself:
+
+   ```bash
+   docker exec <hub-backend container> /hub import-votes
+   ```
 
 Test on another domain first. `dataset.setrsoft.com` moves by changing its DNS record, and removing the custom domain
 from GitHub Pages afterwards.
