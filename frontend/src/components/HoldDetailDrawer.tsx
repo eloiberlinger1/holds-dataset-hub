@@ -3,11 +3,13 @@ import { ExternalLink, FileJson, LoaderCircle, Pencil, Upload, X } from 'lucide-
 
 import { formatUnixTimestamp } from '../lib/registry'
 import { updateHold } from '../lib/uploadHold'
+import { HAS_BACKEND } from '../lib/env'
 import { useAuth } from '../contexts/useAuth'
 import { AttentionBadge } from './AttentionBadge'
 import { HoldGlbViewer } from './HoldGlbViewer'
 import { HuggingFaceLogo } from './HuggingFaceLogo'
 import { SelectWithOther } from './SelectWithOther'
+import { VotePanel } from './VotePanel'
 
 import type { CreationOptions, DerivedHold } from '../types/registry'
 
@@ -108,36 +110,37 @@ export function HoldDetailDrawer({ hold, onClose, creationOptions, repoId }: Hol
             </p>
           </div>
           <div className="flex items-center gap-2">
-            {isEditing ? (
-              <>
+            {!HAS_BACKEND &&
+              (isEditing ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleCancel}
+                    disabled={isSaving}
+                    className="rounded-full border border-slate-300/80 px-3 py-1.5 text-sm text-slate-600 hover:text-slate-950 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:text-white"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSave}
+                    disabled={isSaving}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-slate-950 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50 dark:bg-sky-500"
+                  >
+                    {isSaving && <LoaderCircle className="h-3.5 w-3.5 animate-spin" />}
+                    Save
+                  </button>
+                </>
+              ) : (
                 <button
                   type="button"
-                  onClick={handleCancel}
-                  disabled={isSaving}
-                  className="rounded-full border border-slate-300/80 px-3 py-1.5 text-sm text-slate-600 hover:text-slate-950 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:text-white"
+                  onClick={() => { setCommitUrl(undefined); setIsEditing(true) }}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-300/80 px-3 py-1.5 text-sm text-slate-600 hover:text-slate-950 dark:border-slate-700 dark:text-slate-300 dark:hover:text-white"
                 >
-                  Cancel
+                  <Pencil className="h-3.5 w-3.5" />
+                  Edit
                 </button>
-                <button
-                  type="button"
-                  onClick={handleSave}
-                  disabled={isSaving}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-slate-950 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50 dark:bg-sky-500"
-                >
-                  {isSaving && <LoaderCircle className="h-3.5 w-3.5 animate-spin" />}
-                  Save
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                onClick={() => { setCommitUrl(undefined); setIsEditing(true) }}
-                className="inline-flex items-center gap-1.5 rounded-full border border-slate-300/80 px-3 py-1.5 text-sm text-slate-600 hover:text-slate-950 dark:border-slate-700 dark:text-slate-300 dark:hover:text-white"
-              >
-                <Pencil className="h-3.5 w-3.5" />
-                Edit
-              </button>
-            )}
+              ))}
             <button
               type="button"
               onClick={onClose}
@@ -148,7 +151,7 @@ export function HoldDetailDrawer({ hold, onClose, creationOptions, repoId }: Hol
           </div>
         </div>
 
-        {saveError && (
+        {!HAS_BACKEND && saveError && (
           <section className="mt-4 rounded-3xl border border-rose-400/30 bg-rose-500/10 p-5 text-sm text-rose-800 dark:text-rose-300">
             {saveError === 'login_required' ? (
               <div className="space-y-4">
@@ -168,7 +171,7 @@ export function HoldDetailDrawer({ hold, onClose, creationOptions, repoId }: Hol
           </section>
         )}
 
-        {oauthResult && !hasOrgAccess && isEditing && (
+        {!HAS_BACKEND && oauthResult && !hasOrgAccess && isEditing && (
           <section className="mt-4 rounded-3xl border border-amber-400/30 bg-amber-500/10 p-5 text-sm text-amber-800 dark:text-amber-300">
             <div className="space-y-3">
               <p>
@@ -187,7 +190,7 @@ export function HoldDetailDrawer({ hold, onClose, creationOptions, repoId }: Hol
           </section>
         )}
 
-        {commitUrl && !isEditing && (
+        {!HAS_BACKEND && commitUrl && !isEditing && (
           <section className="mt-4 rounded-3xl border border-emerald-400/30 bg-emerald-500/10 p-5 text-sm text-emerald-800 dark:text-emerald-300 space-y-2">
             <p className="font-medium">Success! Thanks for your contribution; we will review your request as soon as possible...</p>
             <a href={commitUrl} target="_blank" rel="noreferrer" className="inline-flex underline underline-offset-2 hover:text-emerald-600 dark:hover:text-emerald-200">
@@ -215,8 +218,12 @@ export function HoldDetailDrawer({ hold, onClose, creationOptions, repoId }: Hol
           <HoldGlbViewer key={hold.hold_id} glbUrl={hold.links.primaryAssetUrl} />
         </section>
 
+        {HAS_BACKEND && (
+          <VotePanel key={hold.id} hold={hold} creationOptions={creationOptions} />
+        )}
+
         <div className="mt-6 grid gap-4 sm:grid-cols-2">
-          {isEditing ? (
+          {!HAS_BACKEND && isEditing ? (
             <>
               <SelectWithOther
                 label="Manufacturer"
@@ -258,7 +265,7 @@ export function HoldDetailDrawer({ hold, onClose, creationOptions, repoId }: Hol
           )}
         </div>
 
-        {isEditing && (
+        {!HAS_BACKEND && isEditing && (
           <section className="mt-6 rounded-3xl border border-slate-200/80 p-5 dark:border-slate-800">
             <h3 className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-500 dark:text-slate-400">
               Replace 3D file

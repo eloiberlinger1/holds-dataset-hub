@@ -66,3 +66,75 @@ function toGlobalIndex(data: CatalogueResponse): GlobalIndex {
     holds,
   }
 }
+
+export interface VoteCount {
+  value: string
+  votes: number
+}
+
+export interface VoteResults {
+  manufacturer: VoteCount[]
+  model: VoteCount[]
+  type: VoteCount[]
+  size: VoteCount[]
+}
+
+export interface VoteResponse {
+  results: VoteResults
+  mine: VoteValues | null
+  votes_left: number
+}
+
+/** The values of a vote. null means no opinion. */
+export interface VoteValues {
+  manufacturer: string | null
+  model: string | null
+  type: string | null
+  size: string | null
+}
+
+async function voteRequest(url: string, init?: RequestInit): Promise<VoteResponse> {
+  const response = await fetch(url, init).catch((error: unknown) => {
+    if (init?.signal?.aborted) throw error
+    throw new Error('The server did not answer. Please check your connection and try again.')
+  })
+  if (!response.ok) {
+    const code = (await response
+      .json()
+      .then((body: unknown) => (body as { error?: string }).error)
+      .catch(() => undefined)) as string | undefined
+    throw new Error(voteErrorMessage(response.status, code))
+  }
+  return (await response.json()) as VoteResponse
+}
+
+function voteErrorMessage(status: number, code: string | undefined): string {
+  switch (code) {
+    case 'invalid_vote':
+      return 'This vote is not valid. Please choose a value again.'
+    case 'login_required':
+      return 'You have used your 5 votes. Soon you can log in to vote on more holds.'
+    case 'not_found':
+      return 'This hold does not exist.'
+    case 'too_many_visitors':
+      return 'Too many votes from this connection. Please try again later.'
+    case 'cross_origin':
+      return 'The request was refused. Please reload the page and try again.'
+    default:
+      return `The server did not answer (${status}).`
+  }
+}
+
+/** The results, the own vote and the votes left of a hold. */
+export function fetchVotes(holdId: number, signal?: AbortSignal): Promise<VoteResponse> {
+  return voteRequest(`/api/holds/${holdId}/votes`, { signal })
+}
+
+/** Save or change the own vote of a hold and return the state after the vote. */
+export function putVote(holdId: number, values: VoteValues): Promise<VoteResponse> {
+  return voteRequest(`/api/holds/${holdId}/vote`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(values),
+  })
+}
